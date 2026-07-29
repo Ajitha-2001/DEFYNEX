@@ -302,7 +302,5 @@ Building intelligent security platforms powered by Artificial Intelligence.
 ## ⭐ Defynex
 
 > **Every alert explained. Every incident investigated.**
-=======
 # DEFYNEX
 AI-powered Security Operations Platform for intelligent threat detection, incident investigation, MITRE ATT&amp;CK mapping, and automated incident response.
->>>>>>> 10b3b2b28607e7cb780c74a810b8e22c16c5e152
