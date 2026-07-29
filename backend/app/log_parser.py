@@ -1,0 +1,158 @@
+
+import json
+from datetime import datetime
+from typing import List, Dict
+from sqlalchemy.orm import Session
+
+from . import models, mitre
+
+# Windows Event IDs / Sysmon Event IDs we care about for the demo rule set.
+SUSPICIOUS_LOGON_FAILURE = "4625"
+SUSPICIOUS_LOGON_SUCCESS = "4624"
+SYSMON_PROCESS_CREATE = "1"
+SYSMON_NETWORK_CONNECT = "3"
+SYSMON_REGISTRY_SET = "13"
+
+
+def load_jsonl(path: str) -> List[Dict]:
+    events = []
+    with open(path, "r") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            events.append(json.loads(line))
+    return events
+
+
+def _classify(raw: Dict) -> str:
+    """Map a raw log row to an internal event_type used by the MITRE rule table."""
+    event_id = str(raw.get("event_id", ""))
+    msg = (raw.get("message", "") or "").lower()
+
+    if event_id == SUSPICIOUS_LOGON_FAILURE:
+        return "failed_logon"
+    if event_id == SUSPICIOUS_LOGON_SUCCESS and raw.get("preceded_by_failures"):
+        return "successful_logon_after_failures"
+    if event_id == SYSMON_PROCESS_CREATE and "powershell" in msg and ("-enc" in msg or "encodedcommand" in msg):
+        return "powershell_encoded"
+    if event_id == SYSMON_PROCESS_CREATE and "powershell" in msg:
+        return "powershell"
+    if event_id == SYSMON_PROCESS_CREATE and ("mimikatz" in msg or "lsass" in msg):
+        return "credential_dump"
+    if event_id == SYSMON_PROCESS_CREATE and "certutil" in msg and "http" in msg:
+        return "file_download"
+    if event_id == SYSMON_REGISTRY_SET and ("run" in msg or "autostart" in msg):
+        return "autorun_created"
+    if event_id == SYSMON_REGISTRY_SET:
+        return "registry_modified"
+    if event_id == SYSMON_NETWORK_CONNECT:
+        return "outbound_connection"
+    if "defender" in msg and ("disabled" in msg or "stopped" in msg):
+        return "defender_disabled"
+    if "ransom" in msg or "encrypted" in msg and "files" in msg:
+        return "ransomware_activity"
+    if "phishing" in msg or ("attachment" in msg and "invoice" in msg):
+        return "phishing_email"
+    return "other"
+
+
+SEVERITY_BY_EVENT_TYPE = {
+    "credential_dump": "Critical",
+    "ransomware_activity": "Critical",
+    "defender_disabled": "Critical",
+    "powershell_encoded": "Medium",
+    "successful_logon_after_failures": "Medium",
+    "outbound_connection": "Medium",
+    "autorun_created": "Medium",
+    "phishing_email": "Medium",
+    "failed_logon": "Low",
+    "registry_modified": "Low",
+    "powershell": "Low",
+    "other": "Low",
+}
+
+TITLE_BY_EVENT_TYPE = {
+    "credential_dump": "Credential Dumping Attempt",
+    "ransomware_activity": "Ransomware Activity Detected",
+    "defender_disabled": "Security Controls Disabled",
+    "powershell_encoded": "Suspicious Encoded PowerShell Execution",
+    "successful_logon_after_failures": "Successful Logon After Repeated Failures",
+    "outbound_connection": "Suspicious Outbound Connection",
+    "autorun_created": "Persistence via Autostart Registry Key",
+    "phishing_email": "Phishing Email Delivered",
+    "failed_logon": "Repeated Failed Logon Attempts (Possible Brute Force)",
+    "registry_modified": "Unusual Registry Modification",
+    "powershell": "PowerShell Execution",
+}
+
+
+def ingest_and_detect(db: Session, raw_events: List[Dict]) -> List[models.Alert]:
+    """
+    Group raw events by host, classify them, and roll up any host that hits
+    at least one non-trivial event_type into a single Alert with a full
+    timeline. Returns the alerts created.
+    """
+    by_host: Dict[str, List[Dict]] = {}
+    for raw in raw_events:
+        host = raw.get("host", "UNKNOWN-HOST")
+        by_host.setdefault(host, []).append(raw)
+
+    created_alerts = []
+
+    for host, rows in by_host.items():
+        rows.sort(key=lambda r: r.get("timestamp", ""))
+        classified = [(_classify(r), r) for r in rows]
+        interesting = [c for c in classified if c[0] != "other"]
+        if not interesting:
+            continue
+
+        # severity = highest severity among this host's events
+        severities = [SEVERITY_BY_EVENT_TYPE.get(t, "Low") for t, _ in interesting]
+        rank = {"Critical": 3, "Medium": 2, "Low": 1}
+        top_severity = max(severities, key=lambda s: rank[s])
+
+        # title = the most severe / most specific event type seen
+        top_type = max(interesting, key=lambda c: rank[SEVERITY_BY_EVENT_TYPE.get(c[0], "Low")])[0]
+        title = TITLE_BY_EVENT_TYPE.get(top_type, "Suspicious Activity Detected")
+
+        technique_ids: List[str] = []
+        for etype, _ in interesting:
+            technique_ids.extend(mitre.techniques_for_event_type(etype))
+        technique_ids = list(dict.fromkeys(technique_ids))  # de-dupe, keep order
+
+        first_row = rows[0]
+        alert = models.Alert(
+            title=f"{title} — {host}",
+            severity=top_severity,
+            status="Open",
+            source=first_row.get("source", "Sysmon/Windows Event Log"),
+            host=host,
+            user=first_row.get("user"),
+            description=f"{len(interesting)} correlated event(s) on {host} matched detection rules.",
+            mitre_techniques=",".join(technique_ids),
+        )
+        db.add(alert)
+        db.flush()  # get alert.id
+
+        for etype, raw in classified:
+            ts = raw.get("timestamp")
+            try:
+                ts_parsed = datetime.fromisoformat(ts.replace("Z", "+00:00")) if ts else datetime.utcnow()
+            except Exception:
+                ts_parsed = datetime.utcnow()
+            db.add(models.Event(
+                alert_id=alert.id,
+                timestamp=ts_parsed,
+                event_type=etype,
+                detail=raw.get("message", ""),
+                host=host,
+                user=raw.get("user"),
+            ))
+
+        created_alerts.append(alert)
+
+    db.commit()
+    for a in created_alerts:
+        db.refresh(a)
+    return created_alerts

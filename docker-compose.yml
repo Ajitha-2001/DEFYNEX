@@ -1,0 +1,24 @@
+version: "3.9"
+
+services:
+  backend:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    environment:
+      # Optional: set to enable live Claude-powered explanations/chat/reports.
+      # Without it, the app falls back to template-based responses automatically.
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - VT_API_KEY=${VT_API_KEY:-}
+    volumes:
+      - sentinelai_data:/app/data
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+
+volumes:
+  sentinelai_data:

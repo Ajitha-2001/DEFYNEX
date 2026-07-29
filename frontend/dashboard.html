@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Defynex AI SECURITY ANALYST</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.25.6/babel.min.js"></script>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0A0D12; --panel:#12161F; --panel-2:#161B26; --border:#232838;
+    --text:#E6E9EF; --muted:#7C8494; --dim:#4B5266;
+    --critical:#FF5C5C; --medium:#FFB454; --low:#5CC8FF; --live:#7EE787;
+  }
+  html,body{background:var(--bg); color:var(--text); font-family:'Inter',sans-serif;}
+  .font-display{font-family:'Space Grotesk',sans-serif;}
+  .font-mono{font-family:'JetBrains Mono',monospace;}
+  ::-webkit-scrollbar{width:8px; height:8px;}
+  ::-webkit-scrollbar-thumb{background:#232838; border-radius:4px;}
+  ::-webkit-scrollbar-track{background:transparent;}
+  @keyframes pulse-dot{0%,100%{opacity:1;} 50%{opacity:.35;}}
+  .live-dot{animation:pulse-dot 2s ease-in-out infinite;}
+  .rail{border-left:3px solid var(--dim);}
+  .rail-critical{border-left-color:var(--critical);}
+  .rail-medium{border-left-color:var(--medium);}
+  .rail-low{border-left-color:var(--low);}
+  input:focus, textarea:focus{outline:none; box-shadow:0 0 0 2px rgba(126,231,135,0.25);}
+  .btn-primary{background:var(--live); color:#0A0D12;}
+  .btn-primary:hover{background:#93f09c;}
+  .scanline{background:repeating-linear-gradient(180deg, rgba(255,255,255,0.02) 0px, rgba(255,255,255,0.02) 1px, transparent 1px, transparent 3px);}
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel" data-presets="react">
+const { useState, useEffect, useRef, useCallback } = React;
+
+const API = (window.DEFYNEX_API_BASE) || "http://localhost:8000";
+
+const SEV = {
+  Critical: { color: "var(--critical)", rail: "rail-critical", bg: "bg-[#2A1418]" },
+  Medium:   { color: "var(--medium)",   rail: "rail-medium",   bg: "bg-[#2A2114]" },
+  Low:      { color: "var(--low)",      rail: "rail-low",      bg: "bg-[#13232B]" },
+};
+
+function Badge({ severity }) {
+  const s = SEV[severity] || SEV.Low;
+  return (
+    <span className="font-mono text-xs px-2 py-0.5 rounded border"
+      style={{ color: s.color, borderColor: s.color + "55", background: s.color + "14" }}>
+      {severity}
+    </span>
+  );
+}
+
+function StatusPill({ status }) {
+  const map = { Open: "text-[--live]", Investigating: "text-[--medium]", Closed: "text-[--dim]" };
+  return <span className={`font-mono text-xs ${map[status] || "text-[--muted]"}`}>{status}</span>;
+}
+
+function NavItem({ id, label, active, onClick, icon }) {
+  return (
+    <button onClick={() => onClick(id)}
+      className={`w-full text-left px-3 py-2 rounded-md text-sm flex items-center gap-2.5 transition
+        ${active ? "bg-[#1A2030] text-white" : "text-[--muted] hover:text-white hover:bg-[#151A25]"}`}>
+      <span className="opacity-80">{icon}</span>{label}
+    </button>
+  );
+}
+
+function TopBar({ health }) {
+  const [now, setNow] = useState(new Date());
+  useEffect(() => { const t = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(t); }, []);
+  return (
+    <div className="h-14 border-b border-[--border] flex items-center justify-between px-6 shrink-0">
+      <div className="flex items-center gap-2">
+        <span className={`h-2 w-2 rounded-full live-dot`} style={{ background: health ? "var(--live)" : "var(--critical)" }}></span>
+        <span className="font-mono text-xs text-[--muted]">
+          {health ? "API CONNECTED" : "API UNREACHABLE — start the backend"}
+        </span>
+      </div>
+      <div className="font-mono text-xs text-[--muted]">{now.toLocaleString()}</div>
+    </div>
+  );
+}
+
+// ---------- Dashboard ----------
+function Dashboard({ alerts, summary, onOpenAlert, onNavigate }) {
+  const latest = alerts.slice(0, 6);
+  return (
+    <div className="p-6 space-y-6">
+      <div>
+        <h1 className="font-display text-2xl font-semibold">Security Overview</h1>
+        <p className="text-[--muted] text-sm mt-1">Correlated alerts across ingested Windows Event Log / Sysmon sources.</p>
+      </div>
+
+      <div className="grid grid-cols-3 gap-4">
+        {["Critical", "Medium", "Low"].map(sev => (
+          <div key={sev} className={`rounded-lg border border-[--border] p-4 ${SEV[sev].bg}`}>
+            <div className="font-mono text-xs" style={{ color: SEV[sev].color }}>{sev.toUpperCase()} ALERTS</div>
+            <div className="font-display text-3xl font-semibold mt-1">{summary.by_severity?.[sev] ?? 0}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="rounded-lg border border-[--border] bg-[--panel]">
+        <div className="px-4 py-3 border-b border-[--border] flex items-center justify-between">
+          <span className="font-display text-sm font-semibold">Latest Incidents</span>
+          <button onClick={() => onNavigate("alerts")} className="text-xs text-[--muted] hover:text-white">View all →</button>
+        </div>
+        <div>
+          {latest.length === 0 && <div className="p-6 text-sm text-[--muted]">No alerts yet — ingest a log file from the Alerts tab to populate the dashboard.</div>}
+          {latest.map(a => (
+            <button key={a.id} onClick={() => onOpenAlert(a.id)}
+              className={`w-full text-left flex items-center justify-between px-4 py-3 border-b border-[--border] last:border-0 hover:bg-[#161C29] ${SEV[a.severity].rail} pl-4`}>
+              <div className="min-w-0">
+                <div className="text-sm truncate">{a.title}</div>
+                <div className="font-mono text-xs text-[--dim] mt-0.5">{a.host} · {new Date(a.created_at).toLocaleString()}</div>
+              </div>
+              <div className="flex items-center gap-3 shrink-0 ml-4">
+                <StatusPill status={a.status} />
+                <Badge severity={a.severity} />
+              </div>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------- Alerts list + ingest ----------
+function AlertsView({ alerts, onOpenAlert, refresh }) {
+  const [uploading, setUploading] = useState(false);
+  const [msg, setMsg] = useState(null);
+  const fileRef = useRef();
+
+  const handleUpload = async (file) => {
+    setUploading(true); setMsg(null);
+    const form = new FormData();
+    form.append("file", file);
+    try {
+      const res = await fetch(`${API}/api/alerts/ingest-logs`, { method: "POST", body: form });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Ingest failed");
+      setMsg({ ok: true, text: `Ingested ${data.ingested_events} events → ${data.alerts_created} alert(s) created.` });
+      refresh();
+    } catch (e) {
+      setMsg({ ok: false, text: e.message });
+    } finally { setUploading(false); }
+  };
+
+  return (
+    <div className="p-6 space-y-4">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="font-display text-2xl font-semibold">Alerts</h1>
+          <p className="text-[--muted] text-sm mt-1">Upload a Sysmon / Windows Event Log JSONL file to run detection.</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <input ref={fileRef} type="file" accept=".jsonl,.json,.log,.txt" className="hidden"
+            onChange={e => e.target.files[0] && handleUpload(e.target.files[0])} />
+          <button onClick={() => fileRef.current.click()} disabled={uploading}
+            className="btn-primary font-mono text-xs px-3 py-2 rounded-md font-semibold disabled:opacity-50">
+            {uploading ? "Ingesting…" : "Upload log file"}
+          </button>
+        </div>
+      </div>
+
+      {msg && (
+        <div className={`text-xs font-mono px-3 py-2 rounded border ${msg.ok ? "border-[--live] text-[--live]" : "border-[--critical] text-[--critical]"}`}>
+          {msg.text}
+        </div>
+      )}
+
+      <div className="rounded-lg border border-[--border] bg-[--panel] divide-y divide-[--border]">
+        {alerts.length === 0 && <div className="p-6 text-sm text-[--muted]">No alerts yet.</div>}
+        {alerts.map(a => (
+          <button key={a.id} onClick={() => onOpenAlert(a.id)}
+            className={`w-full text-left flex items-center justify-between px-4 py-3 hover:bg-[#161C29] ${SEV[a.severity].rail} pl-4`}>
+            <div className="min-w-0">
+              <div className="text-sm truncate">{a.title}</div>
+              <div className="font-mono text-xs text-[--dim] mt-0.5">{a.source} · {a.host} · {new Date(a.created_at).toLocaleString()}</div>
+            </div>
+            <div className="flex items-center gap-3 shrink-0 ml-4">
+              <StatusPill status={a.status} />
+              <Badge severity={a.severity} />
+            </div>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ---------- Investigate view ----------
+function InvestigateView({ alertId, onBack, refreshAlerts }) {
+  const [detail, setDetail] = useState(null);
+  const [investigation, setInvestigation] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [report, setReport] = useState(null);
+  const [reportLoading, setReportLoading] = useState(false);
+  const [chatLog, setChatLog] = useState([]);
+  const [chatInput, setChatInput] = useState("");
+  const [chatBusy, setChatBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const d = await fetch(`${API}/api/alerts/${alertId}`).then(r => r.json());
+    setDetail(d);
+    const inv = await fetch(`${API}/api/alerts/${alertId}/investigate`, { method: "POST" }).then(r => r.json());
+    setInvestigation(inv);
+    setLoading(false);
+    refreshAlerts();
+  }, [alertId]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const genReport = async () => {
+    setReportLoading(true);
+    const r = await fetch(`${API}/api/alerts/${alertId}/report`, { method: "POST" }).then(r => r.json());
+    setReport(r);
+    setReportLoading(false);
+  };
+
+  const sendChat = async () => {
+    if (!chatInput.trim()) return;
+    const message = chatInput;
+    setChatLog(l => [...l, { role: "user", content: message }]);
+    setChatInput(""); setChatBusy(true);
+    const r = await fetch(`${API}/api/chat`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ alert_id: Number(alertId), message }),
+    }).then(r => r.json());
+    setChatLog(l => [...l, { role: "assistant", content: r.reply }]);
+    setChatBusy(false);
+  };
+
+  if (loading || !detail) return <div className="p-6 text-[--muted] font-mono text-sm">Loading investigation…</div>;
+
+  return (
+    <div className="p-6 space-y-5 max-w-5xl">
+      <button onClick={onBack} className="text-xs text-[--muted] hover:text-white font-mono">← Back to alerts</button>
+
+      <div className="flex items-start justify-between">
+        <div>
+          <h1 className="font-display text-xl font-semibold">{detail.title}</h1>
+          <div className="font-mono text-xs text-[--dim] mt-1">{detail.host} · {detail.user || "unknown user"} · {detail.source}</div>
+        </div>
+        <div className="flex items-center gap-2"><Badge severity={detail.severity} /><StatusPill status={detail.status} /></div>
+      </div>
+
+      {/* AI summary */}
+      <div className="rounded-lg border border-[--border] bg-[--panel] p-4">
+        <div className="font-display text-sm font-semibold mb-2 flex items-center gap-2">
+          <span className="text-[--live]">●</span> AI Investigation Summary
+        </div>
+        <p className="text-sm text-[#C9CFDB] leading-relaxed">{investigation.summary}</p>
+      </div>
+
+      {/* Timeline */}
+      <div className="rounded-lg border border-[--border] bg-[--panel]">
+        <div className="px-4 py-3 border-b border-[--border] font-display text-sm font-semibold">Timeline</div>
+        <div className="p-4 space-y-0 font-mono text-xs">
+          {investigation.timeline.map((e, i) => (
+            <div key={e.id} className="flex gap-4 py-2 border-l-2 border-[--border] pl-4 relative">
+              <span className="absolute -left-[5px] top-3 h-2 w-2 rounded-full bg-[--live]"></span>
+              <span className="text-[--dim] w-40 shrink-0">{new Date(e.timestamp).toLocaleTimeString()}</span>
+              <span className="text-[--medium] w-48 shrink-0">{e.event_type}</span>
+              <span className="text-[#C9CFDB]">{e.detail}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* MITRE mapping */}
+      <div className="rounded-lg border border-[--border] bg-[--panel] p-4">
+        <div className="font-display text-sm font-semibold mb-3">MITRE ATT&amp;CK Mapping</div>
+        <div className="flex flex-wrap gap-2">
+          {investigation.mitre.map(t => (
+            <div key={t.id} className="border border-[--border] rounded-md px-3 py-2">
+              <div className="font-mono text-xs text-[--live]">{t.id}</div>
+              <div className="text-xs mt-0.5">{t.name}</div>
+              <div className="text-[10px] text-[--dim] mt-0.5">{t.tactic}</div>
+            </div>
+          ))}
+          {investigation.mitre.length === 0 && <div className="text-xs text-[--muted]">No techniques mapped.</div>}
+        </div>
+      </div>
+
+      {/* Recommendations */}
+      <div className="rounded-lg border border-[--border] bg-[--panel] p-4">
+        <div className="font-display text-sm font-semibold mb-2">Recommended Actions</div>
+        <ul className="text-sm text-[#C9CFDB] space-y-1.5 list-disc list-inside">
+          {investigation.recommendations.map((r, i) => <li key={i}>{r}</li>)}
+        </ul>
+      </div>
+
+      {/* Report */}
+      <div className="rounded-lg border border-[--border] bg-[--panel] p-4">
+        <div className="flex items-center justify-between mb-3">
+          <div className="font-display text-sm font-semibold">Incident Report</div>
+          <button onClick={genReport} disabled={reportLoading}
+            className="btn-primary font-mono text-xs px-3 py-1.5 rounded-md font-semibold disabled:opacity-50">
+            {reportLoading ? "Generating…" : "Generate report"}
+          </button>
+        </div>
+        {report && (
+          <div className="text-sm space-y-3 text-[#C9CFDB]">
+            <div><div className="text-xs font-mono text-[--dim] mb-1">EXECUTIVE SUMMARY</div>{report.executive_summary}</div>
+            <div><div className="text-xs font-mono text-[--dim] mb-1">ROOT CAUSE</div>{report.root_cause}</div>
+            <div><div className="text-xs font-mono text-[--dim] mb-1">AFFECTED SYSTEMS</div>{(report.affected_systems || []).join(", ") || "—"}</div>
+            <div>
+              <div className="text-xs font-mono text-[--dim] mb-1">INDICATORS OF COMPROMISE</div>
+              <ul className="list-disc list-inside space-y-1">{(report.indicators_of_compromise || []).map((x, i) => <li key={i} className="font-mono text-xs">{x}</li>)}</ul>
+            </div>
+            <div>
+              <div className="text-xs font-mono text-[--dim] mb-1">RECOMMENDATIONS</div>
+              <ul className="list-disc list-inside space-y-1">{(report.recommendations || []).map((x, i) => <li key={i}>{x}</li>)}</ul>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Chat */}
+      <div className="rounded-lg border border-[--border] bg-[--panel] p-4">
+        <div className="font-display text-sm font-semibold mb-3">Ask the AI about this incident</div>
+        <div className="space-y-2 mb-3 max-h-64 overflow-y-auto">
+          {chatLog.map((m, i) => (
+            <div key={i} className={`text-sm rounded-md px-3 py-2 max-w-[85%] ${m.role === "user" ? "ml-auto bg-[#1A2030]" : "bg-[#161C29] border border-[--border]"}`}>
+              {m.content}
+            </div>
+          ))}
+          {chatBusy && <div className="text-xs text-[--dim] font-mono">Thinking…</div>}
+        </div>
+        <div className="flex gap-2">
+          <input value={chatInput} onChange={e => setChatInput(e.target.value)}
+            onKeyDown={e => e.key === "Enter" && sendChat()}
+            placeholder="e.g. Why is this incident Critical?"
+            className="flex-1 bg-[#0E1219] border border-[--border] rounded-md px-3 py-2 text-sm" />
+          <button onClick={sendChat} className="btn-primary font-mono text-xs px-4 py-2 rounded-md font-semibold">Send</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------- IOC Analyzer ----------
+function IOCView() {
+  const [type, setType] = useState("ip");
+  const [value, setValue] = useState("");
+  const [result, setResult] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  const run = async () => {
+    if (!value.trim()) return;
+    setBusy(true); setResult(null);
+    const r = await fetch(`${API}/api/ioc/analyze`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ value, type }),
+    }).then(r => r.json());
+    setResult(r); setBusy(false);
+  };
+
+  const verdictColor = v => {
+    if (["Known Malicious", "Malicious", "High Risk"].includes(v)) return "var(--critical)";
+    if (["Suspicious"].includes(v)) return "var(--medium)";
+    if (["Internal"].includes(v)) return "var(--live)";
+    return "var(--low)";
+  };
+
+  const examples = { ip: "185.201.10.50", url: "https://secure-paypa1-login.com", hash: "44d88612fea8a8f36de82e1278abb02f" };
+
+  return (
+    <div className="p-6 space-y-5 max-w-3xl">
+      <div>
+        <h1 className="font-display text-2xl font-semibold">IOC / URL / Hash Analyzer</h1>
+        <p className="text-[--muted] text-sm mt-1">Check an IP address, URL, or file hash against threat intel and heuristics.</p>
+      </div>
+
+      <div className="rounded-lg border border-[--border] bg-[--panel] p-4 space-y-3">
+        <div className="flex gap-2">
+          {["ip", "url", "hash"].map(t => (
+            <button key={t} onClick={() => { setType(t); setResult(null); }}
+              className={`font-mono text-xs px-3 py-1.5 rounded-md border ${type === t ? "bg-[#1A2030] border-[--live] text-[--live]" : "border-[--border] text-[--muted]"}`}>
+              {t.toUpperCase()}
+            </button>
+          ))}
+        </div>
+        <div className="flex gap-2">
+          <input value={value} onChange={e => setValue(e.target.value)} onKeyDown={e => e.key === "Enter" && run()}
+            placeholder={`e.g. ${examples[type]}`}
+            className="flex-1 bg-[#0E1219] border border-[--border] rounded-md px-3 py-2 text-sm font-mono" />
+          <button onClick={run} disabled={busy} className="btn-primary font-mono text-xs px-4 py-2 rounded-md font-semibold disabled:opacity-50">
+            {busy ? "Checking…" : "Analyze"}
+          </button>
+        </div>
+      </div>
+
+      {result && (
+        <div className="rounded-lg border border-[--border] bg-[--panel] p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="font-mono text-sm">{result.value}</span>
+            <span className="font-mono text-xs px-2 py-1 rounded border" style={{ color: verdictColor(result.verdict), borderColor: verdictColor(result.verdict) + "55" }}>
+              {result.verdict} · risk {result.risk_score}/100
+            </span>
+          </div>
+          <div>
+            <div className="text-xs font-mono text-[--dim] mb-1">REASONS</div>
+            <ul className="list-disc list-inside text-sm space-y-1 text-[#C9CFDB]">
+              {result.reasons.map((r, i) => <li key={i}>{r}</li>)}
+            </ul>
+          </div>
+          {Object.keys(result.details || {}).length > 0 && (
+            <div>
+              <div className="text-xs font-mono text-[--dim] mb-1">DETAILS</div>
+              <pre className="text-xs font-mono bg-[#0E1219] border border-[--border] rounded-md p-3 overflow-x-auto">{JSON.stringify(result.details, null, 2)}</pre>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------- Global chat ----------
+function ChatView() {
+  const [chatLog, setChatLog] = useState([]);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const send = async () => {
+    if (!input.trim()) return;
+    const message = input;
+    setChatLog(l => [...l, { role: "user", content: message }]);
+    setInput(""); setBusy(true);
+    const r = await fetch(`${API}/api/chat`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message }),
+    }).then(r => r.json());
+    setChatLog(l => [...l, { role: "assistant", content: r.reply }]);
+    setBusy(false);
+  };
+
+  return (
+    <div className="p-6 max-w-3xl h-full flex flex-col">
+      <h1 className="font-display text-2xl font-semibold mb-1">AI Security Assistant</h1>
+      <p className="text-[--muted] text-sm mb-4">General questions — open a specific alert to ask about its timeline directly.</p>
+      <div className="flex-1 overflow-y-auto space-y-2 mb-3 border border-[--border] rounded-lg bg-[--panel] p-4">
+        {chatLog.length === 0 && <div className="text-sm text-[--muted]">Ask something like "What is MITRE T1003?" or "How do I triage a brute force alert?"</div>}
+        {chatLog.map((m, i) => (
+          <div key={i} className={`text-sm rounded-md px-3 py-2 max-w-[85%] ${m.role === "user" ? "ml-auto bg-[#1A2030]" : "bg-[#161C29] border border-[--border]"}`}>{m.content}</div>
+        ))}
+        {busy && <div className="text-xs text-[--dim] font-mono">Thinking…</div>}
+      </div>
+      <div className="flex gap-2">
+        <input value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => e.key === "Enter" && send()}
+          placeholder="Ask the AI assistant…" className="flex-1 bg-[#0E1219] border border-[--border] rounded-md px-3 py-2 text-sm" />
+        <button onClick={send} className="btn-primary font-mono text-xs px-4 py-2 rounded-md font-semibold">Send</button>
+      </div>
+    </div>
+  );
+}
+
+// ---------- App shell ----------
+function App() {
+  const [tab, setTab] = useState("dashboard");
+  const [alerts, setAlerts] = useState([]);
+  const [summary, setSummary] = useState({});
+  const [openAlertId, setOpenAlertId] = useState(null);
+  const [health, setHealth] = useState(false);
+
+  const refresh = useCallback(async () => {
+    try {
+      const [a, s, h] = await Promise.all([
+        fetch(`${API}/api/alerts`).then(r => r.json()),
+        fetch(`${API}/api/alerts/summary`).then(r => r.json()),
+        fetch(`${API}/api/health`).then(r => r.ok),
+      ]);
+      setAlerts(a); setSummary(s); setHealth(true);
+    } catch (e) { setHealth(false); }
+  }, []);
+
+  useEffect(() => { refresh(); const t = setInterval(refresh, 15000); return () => clearInterval(t); }, [refresh]);
+
+  const openAlert = (id) => { setOpenAlertId(id); setTab("investigate"); };
+
+  const nav = [
+    { id: "dashboard", label: "Dashboard", icon: "▦" },
+    { id: "alerts", label: "Alerts", icon: "▲" },
+    { id: "ioc", label: "IOC Analyzer", icon: "◎" },
+    { id: "chat", label: "AI Chat", icon: "✎" },
+  ];
+
+  return (
+    <div className="h-screen flex">
+      <div className="w-56 border-r border-[--border] flex flex-col shrink-0 bg-[#0C1017]">
+        <div className="h-14 flex items-center px-4 border-b border-[--border]">
+          <span className="font-display font-bold text-[15px] tracking-tight">Defynex AI</span>
+        </div>
+        <div className="p-3 space-y-1 flex-1">
+          {nav.map(n => <NavItem key={n.id} {...n} active={tab === n.id || (n.id === "alerts" && tab === "investigate")} onClick={setTab} />)}
+        </div>
+        <div className="p-3 border-t border-[--border] text-[10px] font-mono text-[--dim] leading-relaxed">
+          Defynex AI Security Analyst<br />Phase 1–5 demo build
+        </div>
+      </div>
+
+      <div className="flex-1 flex flex-col min-w-0">
+        <TopBar health={health} />
+        <div className="flex-1 overflow-y-auto">
+          {tab === "dashboard" && <Dashboard alerts={alerts} summary={summary} onOpenAlert={openAlert} onNavigate={setTab} />}
+          {tab === "alerts" && <AlertsView alerts={alerts} onOpenAlert={openAlert} refresh={refresh} />}
+          {tab === "investigate" && openAlertId && <InvestigateView alertId={openAlertId} onBack={() => setTab("alerts")} refreshAlerts={refresh} />}
+          {tab === "ioc" && <IOCView />}
+          {tab === "chat" && <ChatView />}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
