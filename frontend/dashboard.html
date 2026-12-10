@@ -40,7 +40,11 @@
 <script type="text/babel" data-presets="react">
 const { useState, useEffect, useRef, useCallback } = React;
 
-const API = (window.DEFYNEX_API_BASE) || "http://localhost:8000";
+const API =
+  window.DEFYNEX_API_BASE ||
+  (["localhost", "127.0.0.1"].includes(window.location.hostname)
+    ? "http://localhost:8000"
+    : "https://api.ajitha0x.cv");
 
 const SEV = {
   Critical: { color: "var(--critical)", rail: "rail-critical", bg: "bg-[#2A1418]" },
