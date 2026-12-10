@@ -1,7 +1,8 @@
 """
-Run this once after starting the backend for the first time to populate the
-dashboard with a realistic demo incident (matches the PowerShell -> credential
-dumping walkthrough used in the project write-up).
+Run this once to load the included sample dataset for evaluation.
+It loads one sample incident (PowerShell -> credential dumping) so the
+dashboard, investigation, and report features can be reviewed without
+production log data. It is not loaded automatically.
 
 Usage:
     cd backend

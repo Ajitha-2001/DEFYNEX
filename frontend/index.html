@@ -3,7 +3,8 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Defynex AI SECURITY ASSISTANT</title>
+<title>Defynex — AI Security Analyst</title>
+<meta name="description" content="Defynex is an AI security analyst platform. It ingests Windows Event Log and Sysmon data, correlates alerts, maps them to MITRE ATT&CK, checks IOCs, and generates incident reports." />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -137,7 +138,7 @@
 
 <div class="nav">
   <div class="brand">Defynex</div>
-  <div class="status"><span class="dot live-dot"></span>SYSTEM READY</div>
+  <div class="status">AI SECURITY PLATFORM</div>
 </div>
 
 <div class="hero">
@@ -150,21 +151,24 @@
   </p>
   <div class="cta-row">
     <a href="dashboard.html" class="btn-primary">Launch Dashboard <span class="arrow">→</span></a>
-    <a href="https://github.com/Ajitha-2001" class="btn-secondary">View on GitHub</a>
+    <a href="https://github.com/Ajitha-2001/DEFYNEX" class="btn-secondary">View on GitHub</a>
   </div>
 </div>
 
-<div class="log-panel">
-  <div class="log-window">
-    <div class="log-header">
-      <span class="log-title">LIVE_FEED — WKS-FIN-014</span>
-      <div class="log-dots"><span></span><span></span><span></span></div>
+<div class="modules">
+  <div class="modules-label">HOW IT WORKS<span class="line"></span></div>
+  <div class="module-rail">
+    <div class="module-row">
+      <span class="module-num">01</span>
+      <div><div class="module-name">Ingest logs</div><div class="module-desc">Upload Sysmon / Windows Event Log (JSONL) from the dashboard</div></div>
     </div>
-    <div class="log-body">
-      <div class="log-line"><span class="log-time">09:14:12</span><span class="log-tag med">powershell_encoded</span><span class="log-detail">Encoded command execution detected</span></div>
-      <div class="log-line"><span class="log-time">09:17:05</span><span class="log-tag crit">defender_disabled</span><span class="log-detail">Real-time protection disabled</span></div>
-      <div class="log-line"><span class="log-time">09:18:44</span><span class="log-tag med">outbound_connection</span><span class="log-detail">Connection to 185.201.10.50:443</span></div>
-      <div class="log-line"><span class="log-time">09:20:11</span><span class="log-tag crit">credential_dump</span><span class="log-detail">lsass.exe memory access flagged</span></div>
+    <div class="module-row">
+      <span class="module-num">02</span>
+      <div><div class="module-name">Correlate &amp; map</div><div class="module-desc">Events are correlated into severity-ranked alerts and mapped to MITRE ATT&amp;CK</div></div>
+    </div>
+    <div class="module-row">
+      <span class="module-num">03</span>
+      <div><div class="module-name">Investigate &amp; report</div><div class="module-desc">Ask the AI assistant about an incident and export a full report in one click</div></div>
     </div>
   </div>
 </div>
@@ -175,34 +179,29 @@
     <div class="module-row">
       <span class="module-num">01</span>
       <div><div class="module-name">Log Ingestion &amp; Detection</div><div class="module-desc">Parses Sysmon / Windows Event Log JSONL into correlated, severity-ranked alerts</div></div>
-      <span class="module-status">ACTIVE</span>
     </div>
     <div class="module-row">
       <span class="module-num">02</span>
       <div><div class="module-name">AI Investigation Assistant</div><div class="module-desc">Natural-language incident summaries built from the actual timeline</div></div>
-      <span class="module-status">ACTIVE</span>
     </div>
     <div class="module-row">
       <span class="module-num">03</span>
       <div><div class="module-name">MITRE ATT&amp;CK Mapper</div><div class="module-desc">Auto-tags detected techniques and tactics per alert</div></div>
-      <span class="module-status">ACTIVE</span>
     </div>
     <div class="module-row">
       <span class="module-num">04</span>
       <div><div class="module-name">IOC / URL / Hash Analyzer</div><div class="module-desc">Typosquat detection, threat intel lookups, risk scoring</div></div>
-      <span class="module-status">ACTIVE</span>
     </div>
     <div class="module-row">
       <span class="module-num">05</span>
       <div><div class="module-name">Chat &amp; Report Generator</div><div class="module-desc">Ask the assistant about any incident, export a full report in one click</div></div>
-      <span class="module-status">ACTIVE</span>
     </div>
   </div>
 </div>
 
 <div class="footer">
-  <span>Defynex v0.1.0 — DEMO BUILD</span>
-  <span>BACKEND: localhost:8000 &nbsp;·&nbsp; FRONTEND: localhost:3000</span>
+  <span>© 2026 Defynex · Built by Ajitha Kularathne</span>
+  <span>ajitha0x.cv</span>
 </div>
 
 </body>

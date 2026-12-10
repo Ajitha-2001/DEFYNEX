@@ -85,7 +85,7 @@ function TopBar({ health }) {
       <div className="flex items-center gap-2">
         <span className={`h-2 w-2 rounded-full live-dot`} style={{ background: health ? "var(--live)" : "var(--critical)" }}></span>
         <span className="font-mono text-xs text-[--muted]">
-          {health ? "API CONNECTED" : "API UNREACHABLE — start the backend"}
+          {health ? "API CONNECTED" : "API UNREACHABLE"}
         </span>
       </div>
       <div className="font-mono text-xs text-[--muted]">{now.toLocaleString()}</div>
@@ -511,7 +511,7 @@ function App() {
           {nav.map(n => <NavItem key={n.id} {...n} active={tab === n.id || (n.id === "alerts" && tab === "investigate")} onClick={setTab} />)}
         </div>
         <div className="p-3 border-t border-[--border] text-[10px] font-mono text-[--dim] leading-relaxed">
-          Defynex AI Security Analyst<br />Phase 1–5 demo build
+          Defynex v1.0<br />ajitha0x.cv
         </div>
       </div>
 

@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from . import models, mitre
 
-# Windows Event IDs / Sysmon Event IDs we care about for the demo rule set.
+# Windows Event IDs / Sysmon Event IDs covered by the detection rule set.
 SUSPICIOUS_LOGON_FAILURE = "4625"
 SUSPICIOUS_LOGON_SUCCESS = "4624"
 SYSMON_PROCESS_CREATE = "1"

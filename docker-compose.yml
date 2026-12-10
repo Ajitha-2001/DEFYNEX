@@ -1,17 +1,15 @@
-version: "3.9"
-
 services:
   backend:
     build: ./backend
     ports:
       - "8000:8000"
     environment:
-      # Optional: set to enable live Claude-powered explanations/chat/reports.
-      # Without it, the app falls back to template-based responses automatically.
-      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
-      - VT_API_KEY=${VT_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      VT_API_KEY: ${VT_API_KEY:-}
+      DEFYNEX_DB_PATH: /app/data/Defynex.db
     volumes:
-      - sentinelai_data:/app/data
+      - defynex_data:/app/data
 
   frontend:
     build: ./frontend
@@ -21,4 +19,4 @@ services:
       - backend
 
 volumes:
-  sentinelai_data:
+  defynex_data:

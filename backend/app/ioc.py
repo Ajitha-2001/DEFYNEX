@@ -6,8 +6,7 @@ from typing import Dict
 
 VT_API_KEY = os.getenv("VT_API_KEY", "")
 
-# Small mock "known malicious" intel table — stand-in for a real feed
-# (AlienVault OTX, AbuseIPDB, VirusTotal, etc.) in a production build.
+# Local threat-intel table. Live VirusTotal enrichment is used when VT_API_KEY is set.
 KNOWN_MALICIOUS_IPS = {
     "185.201.10.50": {"country": "Russia", "threat": "Botnet, Credential Theft"},
     "45.155.205.233": {"country": "Netherlands", "threat": "C2 Infrastructure"},

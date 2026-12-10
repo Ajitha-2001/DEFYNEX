@@ -1,306 +1,141 @@
-<<<<<<< HEAD
-# 🛡️ Defynex — AI Security Analyst
+# Defynex — AI Security Analyst
 
-<div align="center">
+Defynex is an AI-powered security analyst platform. It ingests Windows Event Log and Sysmon telemetry, correlates events into severity-ranked alerts, maps detections to MITRE ATT&CK, analyses indicators of compromise (IOCs), and generates AI-assisted investigation summaries and incident reports.
 
-**An AI-powered Security Operations Platform for Intelligent Threat Detection, Incident Investigation, and SOC Automation**
+Live site: https://ajitha0x.cv
+API: https://api.ajitha0x.cv
+Repository: https://github.com/Ajitha-2001/DEFYNEX
 
-*Transform raw security telemetry into actionable intelligence with AI-driven analysis, MITRE ATT&CK mapping, IOC enrichment, and automated incident reporting.*
+## Features
 
-![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=for-the-badge&logo=python&logoColor=white)
-![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white)
-![React](https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)
-![SQLite](https://img.shields.io/badge/SQLite-003B57?style=for-the-badge&logo=sqlite&logoColor=white)
-![MITRE ATT&CK](https://img.shields.io/badge/MITRE-ATT%26CK-red?style=for-the-badge)
+- **Log ingestion and detection** — Parses Sysmon / Windows Event Log JSONL into correlated, severity-ranked alerts.
+- **AI investigation assistant** — Natural-language incident summaries built from the actual alert timeline, with root-cause analysis and recommended actions.
+- **MITRE ATT&CK mapping** — Automatically tags detected techniques and tactics for each alert.
+- **IOC / URL / hash analyser** — Typosquat detection, local threat-intel lookups, VirusTotal enrichment for hashes (when configured), and risk scoring.
+- **AI chat** — Ask questions about a specific incident or about security concepts in general.
+- **Incident reports** — Generate a structured report (executive summary, root cause, affected systems, IOCs, recommendations) in one click.
+- **Dashboard** — Security overview, alert list, and investigation view.
 
-</div>
-
----
-
-## 🚀 Overview
-
-**Defynex** is an AI-powered Security Analyst platform designed to help SOC analysts investigate security incidents faster and more accurately.
-
-The platform ingests Windows Event Logs and Sysmon telemetry, correlates security events into meaningful alerts, maps attacks to the MITRE ATT&CK framework, analyzes Indicators of Compromise (IOCs), and generates AI-powered investigation summaries and professional incident reports.
-
-Unlike traditional SIEM dashboards that only display alerts, **Defynex explains what happened, why it happened, and what analysts should do next.**
-
----
-
-# Platform Architecture
-
-```
-Defynex
-│
-├── Log Ingestion & Detection Engine
-├── AI Investigation Engine
-├── MITRE ATT&CK Mapper
-├── IOC / URL / Hash Intelligence
-├── AI Security Analyst
-├── Incident Report Generator
-└── Security Operations Dashboard
-```
-
----
-
-# ✨ Features
-
-### 🔍 Intelligent Log Analysis
-
-- Windows Event Log ingestion
-- Sysmon JSONL parsing
-- Event correlation
-- Severity classification
-- Alert prioritization
-
----
-
-### 🤖 AI Security Analyst
-
-- AI-generated incident explanations
-- Attack timeline reconstruction
-- Root cause analysis
-- Recommended remediation
-- Context-aware investigations
-
----
-
-### 🛡️ MITRE ATT&CK Mapping
-
-Automatically identifies
-
-- Tactics
-- Techniques
-- Attack stages
-
-for every detected incident.
-
----
-
-### 🌐 Threat Intelligence
-
-Analyze
-
-- IP Addresses
-- URLs
-- Domains
-- File Hashes
-
-using
-
-- IOC enrichment
-- Typosquatting detection
-- Suspicious domain detection
-- Local threat intelligence
-- Risk scoring
-
----
-
-### 📄 Automated Incident Reports
-
-Generate professional reports including
-
-- Executive Summary
-- Timeline
-- MITRE ATT&CK Techniques
-- Indicators of Compromise
-- Root Cause Analysis
-- Recommended Actions
-
----
-
-### 💬 AI Chat Assistant
-
-Ask questions such as
-
-- Why is this alert Critical?
-- Explain this attack.
-- What does T1003 mean?
-- What should I investigate next?
-
----
-
-# 🏗 Technology Stack
+## Tech stack
 
 | Layer | Technology |
-|--------|------------|
-| Backend | Python + FastAPI |
-| Frontend | React + TailwindCSS |
-| Database | SQLite (PostgreSQL Ready) |
-| AI Engine | Groq / Claude (Template Fallback) |
-| Detection Engine | Custom Windows Event Log Rules |
-| Threat Intelligence | Local IOC Database + VirusTotal (Optional) |
-| Deployment | Docker & Docker Compose |
+| --- | --- |
+| Backend | Python 3.11, FastAPI, SQLAlchemy, SQLite |
+| Frontend | React 18, Tailwind CSS (static HTML, no build step) |
+| AI | Groq (primary), Anthropic Claude (optional) |
+| Threat intel | Local threat-intel table, VirusTotal (optional) |
+| Deployment | Docker / Docker Compose, Netlify (frontend), Railway (backend, planned) |
 
----
+## Project structure
 
-# ⚡ Quick Start
+```
+DEFYNEX-main/
+├── frontend/                 # Static site: index.html, dashboard.html
+│   ├── index.html            # Landing page
+│   └── dashboard.html        # Dashboard, alerts, IOC analyser, AI chat
+├── backend/
+│   ├── app/
+│   │   ├── main.py           # FastAPI app, CORS, /api/health
+│   │   ├── log_parser.py     # Sysmon / Windows Event Log detection rules
+│   │   ├── mitre.py          # MITRE ATT&CK mapping
+│   │   ├── ioc.py            # IOC / URL / hash analysis
+│   │   ├── ai_assistant.py   # Groq / Claude investigation and chat
+│   │   └── routers/          # alerts, IOC, chat/report endpoints
+│   ├── sample_logs/          # Sample dataset (evaluation only, see below)
+│   └── seed_data.py          # Loads the sample dataset manually
+├── docker-compose.yml
+└── .env.example
+```
 
-## Backend
+## Quick start (local)
+
+### Backend
 
 ```bash
 cd backend
-
 python -m venv venv
-
 # Windows
 venv\Scripts\activate
-
 pip install -r requirements.txt
-
-python seed_data.py
-
 uvicorn app.main:app --reload --port 8000
 ```
 
----
+API docs: http://localhost:8000/docs
+Health check: http://localhost:8000/api/health
 
-## Frontend
+### Frontend
 
 ```bash
 cd frontend
-
 python -m http.server 3000
 ```
 
-Open
+Open http://localhost:3000
 
-```
-http://localhost:3000
-```
+The dashboard uses `http://localhost:8000` when opened on localhost, and `https://api.ajitha0x.cv` in production.
 
-Backend
-
-```
-http://localhost:8000
-```
-
----
-
-# 🐳 Docker
+## Docker
 
 ```bash
 docker compose up --build
 ```
 
-Load demo data
+The backend is available at http://localhost:8000 and the frontend at http://localhost:3000. The SQLite database is stored on the `defynex_data` volume.
 
-```bash
-docker compose exec backend python seed_data.py
-```
+## Configuration
 
----
+Copy `.env.example` to `.env` and set the keys you need. All keys are optional — without them, Defynex falls back to deterministic template responses for AI features and to local intel only for IOC lookups.
 
-# 🔑 AI Configuration
+| Variable | Purpose |
+| --- | --- |
+| `GROQ_API_KEY` | Groq-powered AI investigation and chat |
+| `ANTHROPIC_API_KEY` | Claude-powered explanations, chat, and reports |
+| `VT_API_KEY` | VirusTotal enrichment for file-hash lookups |
+| `DEFYNEX_DB_PATH` | SQLite database location (production: `/app/data/Defynex.db`) |
 
-To enable live AI responses, configure your API key.
+Do not commit a real `.env` file. Only `.env.example` is tracked.
 
-Example
-
-```bash
-export GROQ_API_KEY=your_api_key
-```
-
-or
-
-```bash
-export ANTHROPIC_API_KEY=your_api_key
-```
-
-Without an API key, Defynex automatically uses an offline template engine so every feature remains fully functional.
-
----
-
-# 📡 REST API
-
-Interactive API Documentation
-
-```
-http://localhost:8000/docs
-```
+## API endpoints
 
 | Method | Endpoint | Description |
-|----------|-------------------------------|-----------------------------|
-| GET | /api/alerts | Retrieve Alerts |
-| GET | /api/alerts/summary | Dashboard Summary |
-| GET | /api/alerts/{id} | Alert Details |
-| PATCH | /api/alerts/{id}/status | Update Alert Status |
-| POST | /api/alerts/{id}/investigate | AI Investigation |
-| POST | /api/alerts/{id}/report | Generate Report |
-| POST | /api/alerts/ingest-logs | Upload Security Logs |
-| POST | /api/ioc/analyze | IOC Analysis |
-| POST | /api/chat | Chat with Defynex AI |
+| --- | --- | --- |
+| GET | `/api/health` | Health check |
+| GET | `/api/alerts` | List alerts |
+| GET | `/api/alerts/summary` | Dashboard summary |
+| GET | `/api/alerts/{id}` | Alert details |
+| PATCH | `/api/alerts/{id}/status` | Update alert status |
+| POST | `/api/alerts/ingest-logs` | Upload a Sysmon / Windows Event Log JSONL file |
+| POST | `/api/alerts/{id}/investigate` | AI investigation for an alert |
+| POST | `/api/alerts/{id}/report` | Generate an incident report |
+| POST | `/api/ioc/analyze` | Analyse an IP, URL, or hash |
+| POST | `/api/chat` | Chat with the AI assistant |
 
----
+## Sample dataset (for evaluation)
 
-# 📂 Sample Dataset
+`backend/sample_logs/` contains one sample Windows Event Log / Sysmon dataset (encoded PowerShell execution, Defender tampering, credential dumping, command-and-control traffic, brute-force logons, and normal baseline activity).
 
-The project includes realistic Windows Event Log and Sysmon datasets demonstrating
+It is **only loaded manually**, for evaluation:
 
-- Encoded PowerShell execution
-- Defender tampering
-- Credential dumping
-- Command & Control communication
-- Brute-force authentication
-- Normal baseline activity
+```bash
+cd backend
+python seed_data.py
+```
 
-These datasets allow Defynex to demonstrate the complete incident investigation workflow without requiring a production environment.
+It is not loaded automatically, and it is not loaded in production. To try the full investigation workflow without production log data, load it once, then upload or investigate the resulting alerts from the dashboard. To start clean, delete the SQLite database file and restart the backend.
 
----
+## Deployment notes
 
-# 🎯 Current Capabilities
+- **Frontend:** Netlify, publish directory `frontend`, no build command. Custom domain `ajitha0x.cv` (apex A record) and `www.ajitha0x.cv` (CNAME to the Netlify site).
+- **Backend:** Deploy the `backend/` directory as a Docker service. Set `DEFYNEX_DB_PATH=/app/data/Defynex.db` and attach a persistent volume at `/app/data`, otherwise SQLite data is lost on restart.
+- **CORS:** The backend only allows `https://ajitha0x.cv`, `https://www.ajitha0x.cv`, and `http://localhost:3000` for local development.
 
-✅ Windows Event Log Analysis
+## Security notes
 
-✅ Sysmon Detection Rules
+- The API has no authentication. Do not expose it publicly without adding access control or rate limiting, and set spending limits on the AI provider accounts.
+- API keys must only be set as environment variables on the backend host, never in the frontend or in the repository.
 
-✅ Event Correlation
+## Developed by
 
-✅ MITRE ATT&CK Mapping
+**Ajitha Kularathne** — Security Engineer, AI Security Researcher, SOC Analyst
 
-✅ IOC Intelligence
-
-✅ AI Incident Investigation
-
-✅ AI Chat Assistant
-
-✅ Timeline Reconstruction
-
-✅ Automated Incident Reports
-
-✅ Security Dashboard
-
----
-
-# 🚀 Future Roadmap
-
-- Sigma Rule Support
-- Suricata Integration
-- Zeek Integration
-- Winlogbeat Integration
-- Real-Time Log Streaming
-- Multi-Tenant Support
-- Role-Based Access Control (RBAC)
-- Threat Hunting Workspace
-- SOAR Playbooks
-- PostgreSQL Support
-- ElasticSearch Integration
-- Live Threat Intelligence Feeds
-
----
-
-# 👨‍💻 Developed By
-
-**Ajitha Kularathne**
-
-Security Engineer • AI Security Researcher • SOC Analyst
-
-Building intelligent security platforms powered by Artificial Intelligence.
-
----
-
-## ⭐ Defynex
-
-> **Every alert explained. Every incident investigated.**
-# DEFYNEX
-AI-powered Security Operations Platform for intelligent threat detection, incident investigation, MITRE ATT&amp;CK mapping, and automated incident response.
+> Every alert explained. Every incident investigated.

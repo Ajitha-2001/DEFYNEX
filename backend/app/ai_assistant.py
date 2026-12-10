@@ -6,7 +6,7 @@ from typing import List, Optional
 from . import mitre
 
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
-MODEL = os.getenv("SENTINELAI_MODEL", "llama-3.3-70b-versatile")
+MODEL = os.getenv("DEFYNEX_MODEL", "llama-3.3-70b-versatile")
 API_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 
