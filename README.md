@@ -22,7 +22,7 @@ Repository: https://github.com/Ajitha-2001/DEFYNEX
 | --- | --- |
 | Backend | Python 3.11, FastAPI, SQLAlchemy, SQLite |
 | Frontend | React 18, Tailwind CSS (static HTML, no build step) |
-| AI | Groq (primary), Anthropic Claude (optional) |
+| AI | Groq or Coarena (free tier) — Coarena takes priority if both keys are set |
 | Threat intel | Local threat-intel table, VirusTotal (optional) |
 | Deployment | Docker / Docker Compose, Netlify (frontend), Railway (backend, planned) |
 
@@ -39,7 +39,7 @@ DEFYNEX-main/
 │   │   ├── log_parser.py     # Sysmon / Windows Event Log detection rules
 │   │   ├── mitre.py          # MITRE ATT&CK mapping
 │   │   ├── ioc.py            # IOC / URL / hash analysis
-│   │   ├── ai_assistant.py   # Groq / Claude investigation and chat
+│   │   ├── ai_assistant.py   # Groq / Coarena investigation and chat
 │   │   └── routers/          # alerts, IOC, chat/report endpoints
 │   ├── sample_logs/          # Sample dataset (evaluation only, see below)
 │   └── seed_data.py          # Loads the sample dataset manually
@@ -89,7 +89,8 @@ Copy `.env.example` to `.env` and set the keys you need. All keys are optional �
 | Variable | Purpose |
 | --- | --- |
 | `GROQ_API_KEY` | Groq-powered AI investigation and chat |
-| `ANTHROPIC_API_KEY` | Claude-powered explanations, chat, and reports |
+| `COARENA_API_KEY` | Coarena-powered AI investigation and chat (free tier) |
+| `DEFYNEX_MODEL` | Model id for the active provider (default: `claude-fable-5` for Coarena, `llama-3.3-70b-versatile` for Groq) |
 | `VT_API_KEY` | VirusTotal enrichment for file-hash lookups |
 | `DEFYNEX_DB_PATH` | SQLite database location (production: `/app/data/Defynex.db`) |
 

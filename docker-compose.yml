@@ -5,7 +5,8 @@ services:
       - "8000:8000"
     environment:
       GROQ_API_KEY: ${GROQ_API_KEY:-}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      COARENA_API_KEY: ${COARENA_API_KEY:-}
+      DEFYNEX_MODEL: ${DEFYNEX_MODEL:-claude-fable-5}
       VT_API_KEY: ${VT_API_KEY:-}
       DEFYNEX_DB_PATH: /app/data/Defynex.db
     volumes:

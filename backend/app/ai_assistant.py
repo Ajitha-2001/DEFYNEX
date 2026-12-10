@@ -6,22 +6,43 @@ from typing import List, Optional
 from . import mitre
 
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
-MODEL = os.getenv("DEFYNEX_MODEL", "llama-3.3-70b-versatile")
-API_URL = "https://api.groq.com/openai/v1/chat/completions"
+COARENA_API_KEY = os.getenv("COARENA_API_KEY")
+
+GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
+COARENA_API_URL = "https://coarena.ai/api/v1/chat/completions"
+
+
+def _provider():
+    """Choose the AI provider. Coarena takes priority if its key is set,
+    otherwise Groq is used. Returns (api_key, api_url, model)."""
+    if COARENA_API_KEY:
+        return (
+            COARENA_API_KEY,
+            COARENA_API_URL,
+            os.getenv("DEFYNEX_MODEL", "claude-fable-5"),
+        )
+    if GROQ_API_KEY:
+        return (
+            GROQ_API_KEY,
+            GROQ_API_URL,
+            os.getenv("DEFYNEX_MODEL", "llama-3.3-70b-versatile"),
+        )
+    return None, None, None
 
 
 def _call_llm(system: str, user_message: str, max_tokens: int = 800) -> Optional[str]:
-    if not GROQ_API_KEY:
+    api_key, api_url, model = _provider()
+    if not api_key:
         return None
     try:
         resp = httpx.post(
-            API_URL,
+            api_url,
             headers={
-                "Authorization": f"Bearer {GROQ_API_KEY}",
+                "Authorization": f"Bearer {api_key}",
                 "content-type": "application/json",
             },
             json={
-                "model": MODEL,
+                "model": model,
                 "max_tokens": max_tokens,
                 "messages": [
                     {"role": "system", "content": system},
@@ -101,12 +122,12 @@ def chat(message: str, alert=None, events: Optional[List] = None, mitre_info: Op
             f"was classified {alert.severity} severity. Its MITRE techniques "
             f"({alert.mitre_techniques or 'none mapped'}) indicate the attacker's likely "
             "tactic. I can't reach the live AI model right now (no API key configured), "
-            "so this is a template response — set GROQ_API_KEY to enable full "
+            "so this is a template response — set GROQ_API_KEY or COARENA_API_KEY to enable full "
             "natural-language Q&A over this incident."
         )
     return (
         "I can't reach the live AI model right now (no API key configured). "
-        "Set GROQ_API_KEY in the backend environment to enable full chat."
+        "Set GROQ_API_KEY or COARENA_API_KEY in the backend environment to enable full chat."
     )
 
 
