@@ -1,10 +1,6 @@
-import os
 from datetime import datetime
 from typing import Optional, List
-from pydantic import BaseModel, Field
-
-MAX_CHAT_CHARS = int(os.getenv("DEFYNEX_MAX_CHAT_CHARS", "2000"))
-MAX_IOC_CHARS = int(os.getenv("DEFYNEX_MAX_IOC_CHARS", "200"))
+from pydantic import BaseModel
 
 
 class EventOut(BaseModel):
@@ -49,9 +45,7 @@ class InvestigateOut(BaseModel):
 
 class ChatIn(BaseModel):
     alert_id: Optional[int] = None
-    # Capped so one request cannot push an unbounded prompt (and cost)
-    # through to the AI provider.
-    message: str = Field(..., min_length=1, max_length=MAX_CHAT_CHARS)
+    message: str
 
 
 class ChatOut(BaseModel):
@@ -59,8 +53,8 @@ class ChatOut(BaseModel):
 
 
 class IOCQuery(BaseModel):
-    value: str = Field(..., min_length=1, max_length=MAX_IOC_CHARS)
-    type: str = Field(..., min_length=1, max_length=10)  # "ip" | "url" | "hash"
+    value: str
+    type: str  # "ip" | "url" | "hash"
 
 
 class IOCResult(BaseModel):
@@ -73,4 +67,4 @@ class IOCResult(BaseModel):
 
 
 class AlertStatusUpdate(BaseModel):
-    status: str = Field(..., min_length=1, max_length=20)
+    status: str
