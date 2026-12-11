@@ -2,8 +2,8 @@
 
 Defynex is an AI-powered security analyst platform. It ingests Windows Event Log and Sysmon telemetry, correlates events into severity-ranked alerts, maps detections to MITRE ATT&CK, analyses indicators of compromise (IOCs), and generates AI-assisted investigation summaries and incident reports.
 
-Live site: https://ajitha0x.cv
-API: https://api.ajitha0x.cv
+Live site: https://defynexai.cv
+API: https://api.defynexai.cv
 Repository: https://github.com/Ajitha-2001/DEFYNEX
 
 ## Features
@@ -30,9 +30,10 @@ Repository: https://github.com/Ajitha-2001/DEFYNEX
 
 ```
 DEFYNEX-main/
-├── frontend/                 # Static site: index.html, dashboard.html
-│   ├── index.html            # Landing page
-│   └── dashboard.html        # Dashboard, alerts, IOC analyser, AI chat
+├── frontend/                 # Static site (no build step)
+│   ├── index.html            # Modern landing page (hero, About, Features, How it works) + the full app below: dashboard, alerts, IOC analyser, AI chat
+│   ├── dashboard.html        # Redirect to /#dashboard (kept so old links/bookmarks still work)
+│   └── _headers              # Netlify security headers incl. CSP
 ├── backend/
 │   ├── app/
 │   │   ├── main.py           # FastAPI app, CORS, /api/health
@@ -70,9 +71,9 @@ cd frontend
 python -m http.server 3000
 ```
 
-Open http://localhost:3000
+Open http://localhost:3000 — it opens a modern landing page (hero, About, Features, How it works) with the live app (Security Overview / Alerts / IOC Analyzer / AI Chat) in the dashboard section below; `dashboard.html` redirects to `/#dashboard`.
 
-The dashboard uses `http://localhost:8000` when opened on localhost, and `https://api.ajitha0x.cv` in production.
+The app uses `http://localhost:8000` when opened on localhost, and `https://api.defynexai.cv` in production.
 
 ## Docker
 
@@ -93,6 +94,8 @@ Copy `.env.example` to `.env` and set the keys you need. All keys are optional �
 | `DEFYNEX_MODEL` | Model id for the active provider (default: `claude-fable-5` for Coarena, `llama-3.3-70b-versatile` for Groq) |
 | `VT_API_KEY` | VirusTotal enrichment for file-hash lookups |
 | `DEFYNEX_DB_PATH` | SQLite database location (production: `/app/data/Defynex.db`) |
+| `DEFYNEX_AI_RATE_LIMIT_PER_HOUR` | AI calls per IP per hour, shared across chat/investigate/report (default: `20`) |
+| `DEFYNEX_INGEST_RATE_LIMIT_PER_HOUR` | Log uploads per IP per hour (default: `10`) |
 
 Do not commit a real `.env` file. Only `.env.example` is tracked.
 
@@ -126,13 +129,38 @@ It is not loaded automatically, and it is not loaded in production. To try the f
 
 ## Deployment notes
 
-- **Frontend:** Netlify, publish directory `frontend`, no build command. Custom domain `ajitha0x.cv` (apex A record) and `www.ajitha0x.cv` (CNAME to the Netlify site).
+- **Frontend:** Netlify, publish directory `frontend`, no build command. Custom domain `defynexai.cv` (apex A record) and `www.defynexai.cv` (CNAME to the Netlify site). The previous domain `ajitha0x.cv` is kept as a secondary domain / redirect.
 - **Backend:** Deploy the `backend/` directory as a Docker service. Set `DEFYNEX_DB_PATH=/app/data/Defynex.db` and attach a persistent volume at `/app/data`, otherwise SQLite data is lost on restart.
-- **CORS:** The backend only allows `https://ajitha0x.cv`, `https://www.ajitha0x.cv`, and `http://localhost:3000` for local development.
+- **CORS:** The backend allows `https://defynexai.cv`, `https://www.defynexai.cv`, `https://ajitha0x.cv`, `https://www.ajitha0x.cv`, and `http://localhost:3000` for local development.
 
 ## Security notes
 
-- The API has no authentication. Do not expose it publicly without adding access control or rate limiting, and set spending limits on the AI provider accounts.
+This is a public portfolio demo, not a hardened production SOC. It is
+deliberately *not* claimed to be unhackable. What is in place:
+
+- **Security headers** — the frontend (Netlify `_headers`) and the API
+  (`backend/app/main.py` middleware) both send HSTS, `X-Content-Type-Options:
+  nosniff`, `X-Frame-Options: DENY`, Referrer-Policy and Permissions-Policy.
+  The frontend also has a CSP; the JSON-only API does not need one.
+- **Rate limiting** — 20 AI calls per IP per hour shared across chat /
+  investigate / report, and 10 log uploads per IP per hour (HTTP 429 with
+  `Retry-After` when exceeded). This protects the Coarena $5/day free
+  allowance from one visitor flooding the chat.
+- **Input limits** — chat/investigate messages are capped at 2000 chars,
+  IOC input at 200 chars, log uploads at 1 MB and 500 events. Oversized or
+  non-JSONL uploads are rejected with 400/413. All queries use SQLAlchemy
+  ORM (no raw SQL string building), and there is no `eval`, shell call or
+  subprocess in the code.
+- **No authentication by default** — the dashboard is public, by design, so
+  the owner is never locked out. Anyone can read alerts and use the AI chat,
+  within the rate limits above. Do not send real sensitive incident data
+  through it, and set spending limits on the AI provider accounts.
+- **No optional login token is wired in.** A `DEFYNEX_DASHBOARD_TOKEN`
+  was deliberately *not* added: a token the browser app needs would have
+  to be shipped in the public frontend, where anyone could read it, so it
+  would provide no real security. Proper access control needs a real login
+  flow (server-side session), which is the next step if this stops being a
+  public demo.
 - API keys must only be set as environment variables on the backend host, never in the frontend or in the repository.
 
 ## Developed by
