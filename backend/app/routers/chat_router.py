@@ -3,11 +3,12 @@ from sqlalchemy.orm import Session
 
 from .. import models, schemas, mitre, ai_assistant
 from ..database import get_db
+from ..rate_limit import limit_ai
 
 router = APIRouter(prefix="/api", tags=["chat", "reports"])
 
 
-@router.post("/chat", response_model=schemas.ChatOut)
+@router.post("/chat", response_model=schemas.ChatOut, dependencies=[Depends(limit_ai)])
 def chat(body: schemas.ChatIn, db: Session = Depends(get_db)):
     alert = None
     events = []
@@ -27,7 +28,7 @@ def chat(body: schemas.ChatIn, db: Session = Depends(get_db)):
     return schemas.ChatOut(reply=reply)
 
 
-@router.post("/alerts/{alert_id}/report")
+@router.post("/alerts/{alert_id}/report", dependencies=[Depends(limit_ai)])
 def generate_report(alert_id: int, db: Session = Depends(get_db)):
     alert = db.query(models.Alert).get(alert_id)
     if not alert:
