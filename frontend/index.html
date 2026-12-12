@@ -532,7 +532,7 @@ function App() {
 
   return (
     <div className="min-h-screen flex flex-col">
-      {/* Sticky top bar — brand, section links, GitHub, live API status */}
+      {/* Sticky top bar — brand, section links, GitHub */}
       <header className="sticky top-0 z-20 shrink-0 border-b border-[--border] bg-[#0C1017]/95 px-4 sm:px-6 py-3 flex items-center justify-between gap-4">
         <a href="#top" className="flex items-center gap-3 min-w-0">
           <span className="font-display font-bold text-[17px] tracking-tight shrink-0">Defynex</span>
@@ -547,10 +547,6 @@ function App() {
         <div className="flex items-center gap-4 shrink-0">
           <a href="https://github.com/Ajitha-2001/DEFYNEX" target="_blank" rel="noreferrer"
             className="hidden sm:inline font-mono text-xs text-[--muted] hover:text-white">GitHub</a>
-          <span className="flex items-center gap-2 font-mono text-xs text-[--muted]">
-            <span className="h-2 w-2 rounded-full live-dot" style={{ background: health ? "var(--live)" : "var(--critical)" }}></span>
-            {health ? "API CONNECTED" : "API UNREACHABLE"}
-          </span>
         </div>
       </header>
 
@@ -670,11 +666,7 @@ function App() {
                   </div>
                 </div>
                 <div className="flex-1 flex flex-col min-w-0 min-h-0">
-                  <div className="hidden md:flex h-14 border-b border-[--border] items-center justify-between px-4 sm:px-6 shrink-0">
-                    <div className="flex items-center gap-2">
-                      <span className="h-2 w-2 rounded-full live-dot" style={{ background: health ? "var(--live)" : "var(--critical)" }}></span>
-                      <span className="font-mono text-xs text-[--muted]">{health ? "API CONNECTED" : "API UNREACHABLE"}</span>
-                    </div>
+                  <div className="hidden md:flex h-14 border-b border-[--border] items-center justify-end px-4 sm:px-6 shrink-0">
                     <div className="font-mono text-xs text-[--muted]">{new Date().toLocaleString()}</div>
                   </div>
                   <div key={tab} className="flex-1 overflow-y-auto fade-in min-h-0">
@@ -693,7 +685,6 @@ function App() {
 
       <footer className="border-t border-[--border] px-4 sm:px-6 py-6 text-center">
         <div className="text-sm text-[--muted]">© 2026 Defynex · Built by Ajitha Kularathne · defynexai.cv</div>
-        <div className="font-mono text-xs text-[--dim] mt-1">AI Security Analyst — demo data only, no real customer data.</div>
       </footer>
     </div>
   );
