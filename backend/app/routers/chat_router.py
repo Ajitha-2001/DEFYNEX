@@ -25,7 +25,7 @@ def chat(body: schemas.ChatIn, db: Session = Depends(get_db), sess=Depends(auth.
 
 
 @router.post("/alerts/{alert_id}/report", dependencies=[Depends(limit_ai)])
-def generate_report(alert_id: int, db: Session = Depends(get_db), sess=Depends(auth.require_user)):
+def generate_report(alert_id: int, db: Session = Depends(get_db), sess=Depends(auth.require_analyst)):
     alert = _get_alert(db, alert_id, sess)
     events = sorted(alert.events, key=lambda e: e.timestamp)
     mitre_info = mitre.enrich([t for t in (alert.mitre_techniques or "").split(",") if t])

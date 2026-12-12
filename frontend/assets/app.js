@@ -132,7 +132,7 @@
 
   // ---------------------------------------------------------------- state
   const state = {
-    session: { authenticated: false, public_read: false, allow_register: false, csrf_token: null, username: null },
+    session: { authenticated: false, public_read: false, allow_register: false, google_enabled: false, role: null, csrf_token: null, username: null },
     view: "overview",
     alertId: null,
     alerts: [],
@@ -158,7 +158,7 @@
   function setSession(s) {
     const was = state.session.authenticated;
     state.session = {
-      authenticated: !!s.authenticated, public_read: !!s.public_read, allow_register: !!s.allow_register,
+      authenticated: !!s.authenticated, public_read: !!s.public_read, allow_register: !!s.allow_register, google_enabled: !!s.google_enabled, role: s.role || null,
       csrf_token: s.csrf_token || null, username: s.username || null,
     };
     const btn = $("#auth-btn");
@@ -167,6 +167,10 @@
     foot.replaceChildren(...(state.session.authenticated
       ? [h("strong", { text: state.session.username }), "Signed in"]
       : ["Not signed in"]));
+    // Self-registered members get the AI assistant only.
+    const member = state.session.authenticated && state.session.role === "member";
+    $$(".rail-btn").forEach(b => { b.hidden = member && b.dataset.view !== "chat"; });
+    if (member && state.view !== "chat") go("chat");
     if (was !== state.session.authenticated) { state.alerts = []; state.summary = null; refreshData().then(render); }
   }
 
@@ -195,21 +199,31 @@
 
   // ----------------------------------------------------------------- auth UI
   const dlg = $("#login-dlg");
-  let authMode = "login"; // "login" | "register"
+  let authMode = "login"; // "login" | "register" | "verify"
+  let pendingEmail = "";
   function setAuthMode(mode) {
     authMode = mode;
-    const reg = mode === "register";
-    $("#login-title").textContent = reg ? "Create an account" : "Sign in";
-    $("#login-sub").textContent = reg
-      ? "Pick a username and a password (at least 12 characters)."
-      : "Sign in to your Defynex account.";
+    const reg = mode === "register", ver = mode === "verify";
+    $("#login-title").textContent = ver ? "Check your email" : reg ? "Create an account" : "Sign in";
+    $("#login-sub").textContent = ver
+      ? "We sent a 6-digit code to " + pendingEmail + ". It expires in 10 minutes."
+      : reg ? "Use a real email address (Gmail, Outlook, etc.). Temporary mail is not accepted. You'll get a verification code."
+            : "Sign in to your Defynex account.";
+    $("#login-user-label").textContent = reg ? "Email" : "Email or username";
+    $("#login-user").type = reg ? "email" : "text";
+    $("#login-user").parentElement.hidden = ver;
+    $("#login-pass").parentElement.hidden = ver;
+    $("#login-code-field").hidden = !ver;
     $("#login-pass2-field").hidden = !reg;
-    $("#login-submit").textContent = reg ? "Create account" : "Sign in";
-    $("#login-switch").textContent = reg ? "Back to sign in" : "Create an account";
+    $("#login-pass").autocomplete = reg ? "new-password" : "current-password";
+    $("#login-submit").textContent = ver ? "Verify and sign in" : reg ? "Send code" : "Sign in";
+    $("#login-switch").textContent = reg || ver ? "Back to sign in" : "Create an account";
+    $("#login-switch").parentElement.hidden = !state.session.allow_register && mode === "login";
+    $("#google-wrap").hidden = !(state.session.google_enabled && !ver);
     $("#login-err").textContent = "";
-    $("#login-switch").parentElement.hidden = !state.session.allow_register;
   }
-  $("#login-switch").addEventListener("click", () => setAuthMode(authMode === "register" ? "login" : "register"));
+  $("#login-switch").addEventListener("click", () => setAuthMode(authMode === "login" ? "register" : "login"));
+  $("#google-btn").addEventListener("click", () => { window.location.href = API + "/api/auth/google/start"; });
   function openLogin() {
     setAuthMode("login");
     $("#login-form").reset();
@@ -221,25 +235,45 @@
     ev.preventDefault();
     const u = $("#login-user").value.trim(), pw = $("#login-pass").value;
     const err = $("#login-err");
-    if (!u || !pw) { err.textContent = "Enter your username and password."; return; }
-    if (authMode === "register") {
+    let url, payload, busy;
+    if (authMode === "verify") {
+      const code = $("#login-code").value.trim();
+      if (!/^[0-9]{6}$/.test(code)) { err.textContent = "Enter the 6-digit code."; return; }
+      url = "/api/auth/register/verify"; payload = { email: pendingEmail, code };
+      busy = "Verifying";
+    } else if (authMode === "register") {
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(u)) { err.textContent = "Enter a valid email address."; return; }
       if (pw.length < 12) { err.textContent = "Password must be at least 12 characters."; return; }
       if (pw !== $("#login-pass2").value) { err.textContent = "Passwords do not match."; return; }
+      url = "/api/auth/register/start"; payload = { email: u, password: pw };
+      busy = "Sending code";
+    } else {
+      if (!u || !pw) { err.textContent = "Enter your email and password."; return; }
+      url = "/api/auth/login"; payload = { username: u, password: pw };
+      busy = "Signing in";
     }
     const btn = $("#login-submit");
-    const busy = authMode === "register" ? "Creating account" : "Signing in";
+    const wasMode = authMode;
     btn.disabled = true; btn.replaceChildren(h("span", { class: "spin" }), busy);
     try {
-      const url = authMode === "register" ? "/api/auth/register" : "/api/auth/login";
-      const s = await api(url, { method: "POST", json: { username: u, password: pw } });
-      $("#login-pass").value = ""; $("#login-pass2").value = "";
+      const res = await api(url, { method: "POST", json: payload });
+      if (wasMode === "register") {
+        pendingEmail = u.toLowerCase();
+        setAuthMode("verify");
+        $("#login-code").value = "";
+        $("#login-code").focus();
+        return;
+      }
+      $("#login-pass").value = ""; $("#login-pass2").value = ""; $("#login-code").value = "";
       dlg.close();
-      setSession(s);
-      toast(authMode === "register" ? "Account created — signed in as " + s.username + "." : "Signed in as " + s.username + ".");
+      setSession(res);
+      toast(wasMode === "verify" ? "Account created. Welcome to Defynex." : "Signed in as " + res.username + ".");
     } catch (e) {
-      err.textContent = e.status === 401 ? "Incorrect username or password." : e.message;
-      $("#login-pass").select();
-    } finally { btn.disabled = false; btn.textContent = authMode === "register" ? "Create account" : "Sign in"; }
+      err.textContent = e.status === 401 ? "Incorrect email or password." : e.message;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = authMode === "verify" ? "Verify and sign in" : authMode === "register" ? "Send code" : "Sign in";
+    }
   });
   $("#auth-btn").addEventListener("click", async () => {
     if (!state.session.authenticated) { openLogin(); return; }
@@ -784,6 +818,11 @@
       const s = await api("/api/auth/session");
       state.ready = true;
       setSession(s);
+      if (location.hash.startsWith("#auth=")) {
+        const ok = location.hash === "#auth=ok";
+        history.replaceState(null, "", location.pathname + location.search);
+        toast(ok ? "Signed in with Google." : "Google sign-in failed. Please try again.", ok ? undefined : "err");
+      }
       if (!s.authenticated) { await refreshData(); render(); }
     } catch (e) { stage.replaceChildren(h("div", { class: "gate view" }, h("div", { class: "gate-inner" }, h("h3", { text: "The API isn't reachable" }), h("p", { text: e.message }), h("button", { class: "btn btn-line", type: "button", text: "Try again", onclick: boot })))); }
     // Quiet background refresh while the tab is visible.

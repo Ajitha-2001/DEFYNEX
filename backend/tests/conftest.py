@@ -41,7 +41,19 @@ def login(c, user, pw):
     return {"X-CSRF-Token": r.json()["csrf_token"]}
 
 
-def register(c, user, pw="a-long-password-1"):
-    r = c.post("/api/auth/register", json={"username": user, "password": pw})
+CODES = {}
+
+
+@pytest.fixture(autouse=True)
+def _capture_mail(monkeypatch):
+    from app import mailer
+    CODES.clear()
+    monkeypatch.setattr(mailer, "send_code", lambda email, code: CODES.__setitem__(email, code) or True)
+
+
+def register(c, email, pw="a-long-password-1"):
+    r = c.post("/api/auth/register/start", json={"email": email, "password": pw})
+    assert r.status_code == 202, r.text
+    r = c.post("/api/auth/register/verify", json={"email": email, "code": CODES[email.lower()]})
     assert r.status_code == 200, r.text
     return {"X-CSRF-Token": r.json()["csrf_token"]}

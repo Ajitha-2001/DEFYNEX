@@ -40,7 +40,7 @@ Frontend (`frontend/_headers` for Netlify, `frontend/nginx.conf` for Docker): HS
 
 | Area | Change |
 |---|---|
-| Registration | `DEFYNEX_ALLOW_REGISTER` now defaults to `false`; sign-up has its own limit (5 accounts/IP/day). The UI hides "Create an account" when closed. |
+| Registration | Public sign-up is on (`DEFYNEX_ALLOW_REGISTER`). Email sign-up needs a 6-digit code (10 min expiry, 5 attempts, hashed at rest, 60 s resend cooldown, per-IP and per-address limits); disposable domains are blocked. Google sign-in uses a server-side OAuth code flow with a state cookie and checks `aud`, `iss`, `exp` and `email_verified`. Self-registered users are chat-only: uploads, investigations, reports, status changes and IOC lookups return 403 for them. |
 | Data isolation | Alerts and chat messages carry an `owner`. Members only read and change their own; other users' alerts return 404. The admin sees all; ownerless (demo/legacy) alerts are visible to the admin and, with `PUBLIC_READ`, to anonymous readers. |
 | Rate limits | AI, ingest and IOC limits apply per IP **and** per signed-in user; logins are also limited per username. |
 | Origins | Default CORS origins match `.env.example`; the unused `ajitha0x.cv` entries were removed. |

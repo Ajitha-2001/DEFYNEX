@@ -131,17 +131,22 @@
 
 <footer class="foot">
   <span>© <span id="year">2026</span> Defynex · AI security analyst</span>
-  <span>Built by Ajitha Kularathne · <a href="https://github.com/Ajitha-2001/DEFYNEX" rel="noopener noreferrer" target="_blank">Source on GitHub</a></span>
+  <span>Built by Ajitha Kularathne</span>
 </footer>
 
 <dialog id="login-dlg" aria-labelledby="login-title">
   <form class="dlg" id="login-form" method="dialog" novalidate>
     <h3 id="login-title">Sign in</h3>
     <p id="login-sub">Sign in to your Defynex account.</p>
-    <div class="field"><label for="login-user">Username</label><input id="login-user" name="username" autocomplete="username" required maxlength="40"></div>
+    <div class="field"><label for="login-user" id="login-user-label">Email or username</label><input id="login-user" name="username" autocomplete="username" required maxlength="120"></div>
     <div class="field"><label for="login-pass">Password</label><input id="login-pass" name="password" type="password" autocomplete="current-password" required maxlength="256"></div>
+    <div class="field" id="login-code-field" hidden><label for="login-code">6-digit code from your email</label><input id="login-code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"></div>
     <div class="field" id="login-pass2-field" hidden><label for="login-pass2">Repeat password</label><input id="login-pass2" name="password2" type="password" autocomplete="new-password" maxlength="256"></div>
     <p class="form-error" id="login-err" role="alert"></p>
+    <div id="google-wrap" hidden>
+      <button class="btn btn-line btn-google" type="button" id="google-btn">Continue with Google</button>
+      <p class="dlg-or">or</p>
+    </div>
     <p class="dlg-switch"><button class="linklike" type="button" id="login-switch">Create an account</button></p>
     <div class="dlg-actions">
       <button class="btn btn-quiet" type="button" id="login-cancel">Cancel</button>

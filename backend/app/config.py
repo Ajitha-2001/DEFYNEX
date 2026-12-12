@@ -52,19 +52,16 @@ def _parse_users(raw: str) -> dict:
 
 
 # Extra member accounts. Same access as the admin (upload, AI, IOC, status
-# changes) — there is no read-only member role in this version. Members see
-# only their own uploads. Only usernames listed here (or self-registered,
-# when DEFYNEX_ALLOW_REGISTER=true) can sign in.
+# changes). Self-registered members are chat-only (see ALLOW_REGISTER).
 EXTRA_USERS = _parse_users(os.getenv("DEFYNEX_USERS", ""))
 # When false (default) every data endpoint needs a signed-in analyst.
 # When true, alerts can be *read* anonymously; anything that writes data or
 # spends AI / threat-intel quota still requires sign-in.
 PUBLIC_READ = _bool("DEFYNEX_PUBLIC_READ", False)
-# Self-service sign-up. CLOSED by default: every member has the same analyst
-# access, so open registration lets anyone spend your AI / VirusTotal quota.
-# Set DEFYNEX_ALLOW_REGISTER=true only if you really want a public sign-up.
-# Members only ever see alerts they uploaded themselves (the admin sees all).
-ALLOW_REGISTER = _bool("DEFYNEX_ALLOW_REGISTER", False)
+# Public sign-up (email + verification code, or Google). Self-registered
+# members get the AI assistant ONLY: uploads, investigations, reports and IOC
+# lookups stay with the admin / DEFYNEX_USERS analysts. Set false to close it.
+ALLOW_REGISTER = _bool("DEFYNEX_ALLOW_REGISTER", True)
 SESSION_HOURS = _int("DEFYNEX_SESSION_HOURS", 8)
 # Must be true behind HTTPS (production). Set false only for http://localhost.
 COOKIE_SECURE = _bool("DEFYNEX_COOKIE_SECURE", IS_PRODUCTION)
@@ -84,12 +81,35 @@ ALLOWED_ORIGINS = [
 # client can put anything it likes in that header.
 TRUSTED_PROXY_HOPS = _int("DEFYNEX_TRUSTED_PROXY_HOPS", 0)
 
+# --- Email verification + Google sign-in ---------------------------------
+RESEND_API_KEY = os.getenv("RESEND_API_KEY", "")
+MAIL_FROM = os.getenv("DEFYNEX_MAIL_FROM", "")          # e.g. "Defynex <no-reply@defynexai.cv>"
+CODE_TTL_MINUTES = _int("DEFYNEX_CODE_TTL_MINUTES", 10)
+CODE_MAX_ATTEMPTS = _int("DEFYNEX_CODE_MAX_ATTEMPTS", 5)
+
+
+def _domains(name: str) -> frozenset:
+    return frozenset(d.strip().lower() for d in os.getenv(name, "").split(",") if d.strip())
+
+
+BLOCKED_EMAIL_DOMAINS = _domains("DEFYNEX_BLOCKED_EMAIL_DOMAINS")
+ALLOWED_EMAIL_DOMAINS = _domains("DEFYNEX_ALLOWED_EMAIL_DOMAINS")   # empty = any non-disposable domain
+
+GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
+GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "")
+# Must match the "Authorized redirect URI" in Google Cloud, e.g.
+# https://api.defynexai.cv/api/auth/google/callback
+GOOGLE_REDIRECT_URI = os.getenv("GOOGLE_REDIRECT_URI", "")
+GOOGLE_ENABLED = bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET and GOOGLE_REDIRECT_URI)
+# Where the browser lands after Google sign-in.
+FRONTEND_URL = os.getenv("DEFYNEX_FRONTEND_URL", "https://defynexai.cv")
+
 # --- Rate limits ----------------------------------------------------------
 AI_LIMIT_PER_HOUR = _int("DEFYNEX_AI_RATE_LIMIT_PER_HOUR", 60)
 INGEST_LIMIT_PER_HOUR = _int("DEFYNEX_INGEST_RATE_LIMIT_PER_HOUR", 30)
 IOC_LIMIT_PER_HOUR = _int("DEFYNEX_IOC_RATE_LIMIT_PER_HOUR", 120)
 LOGIN_LIMIT_PER_15_MIN = _int("DEFYNEX_LOGIN_RATE_LIMIT", 8)
-REGISTER_LIMIT_PER_DAY = _int("DEFYNEX_REGISTER_RATE_LIMIT", 5)   # new accounts per IP per day
+REGISTER_LIMIT_PER_HOUR = _int("DEFYNEX_REGISTER_RATE_LIMIT", 10)   # verification emails per IP per hour
 
 # --- Input limits ---------------------------------------------------------
 MAX_CHAT_CHARS = _int("DEFYNEX_MAX_CHAT_CHARS", 2000)

@@ -55,7 +55,7 @@ def _sweep(now: float, window: int) -> None:
 def check(key: str, limit: int, window: int = 3600) -> None:
     now = time.time()
     with _lock:
-        _sweep(now, 86400)
+        _sweep(now, 3600)
         history = _calls.setdefault(key, deque())
         while history and history[0] <= now - window:
             history.popleft()
@@ -100,5 +100,5 @@ def limit_login(request: Request) -> None:
 
 
 def limit_register(request: Request) -> None:
-    """Sign-ups are much scarcer than logins: a few per IP per day."""
-    check(f"register:{client_ip(request)}", config.REGISTER_LIMIT_PER_DAY, window=86400)
+    """Verification emails per IP (stops mail-bombing via the sign-up form)."""
+    check(f"register:{client_ip(request)}", config.REGISTER_LIMIT_PER_HOUR)
