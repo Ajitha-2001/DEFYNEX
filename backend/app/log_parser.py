@@ -123,7 +123,7 @@ TITLE_BY_EVENT_TYPE = {
 }
 
 
-def ingest_and_detect(db: Session, raw_events: List[Dict]) -> List[models.Alert]:
+def ingest_and_detect(db: Session, raw_events: List[Dict], owner: str | None = None) -> List[models.Alert]:
     """
     Group raw events by host, classify them, and roll up any host that hits
     at least one non-trivial event_type into a single Alert with a full
@@ -167,6 +167,7 @@ def ingest_and_detect(db: Session, raw_events: List[Dict]) -> List[models.Alert]
             user=first_row.get("user"),
             description=f"{len(interesting)} correlated event(s) on {host} matched detection rules.",
             mitre_techniques=",".join(technique_ids),
+            owner=owner,
         )
         db.add(alert)
         db.flush()  # get alert.id

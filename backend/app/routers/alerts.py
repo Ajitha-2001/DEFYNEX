@@ -13,8 +13,8 @@ from ..rate_limit import limit_ai, limit_ingest
 router = APIRouter(prefix="/api/alerts", tags=["alerts"])
 
 
-def _get_alert(db: Session, alert_id: int) -> models.Alert:
-    alert = db.get(models.Alert, alert_id)
+def _get_alert(db: Session, alert_id: int, sess=None) -> models.Alert:
+    alert = auth.scope_alerts(db.query(models.Alert), sess).filter(models.Alert.id == alert_id).first()
     if not alert:
         raise HTTPException(404, "Alert not found")
     return alert
@@ -28,8 +28,9 @@ def list_alerts(
     limit: int = Query(default=200, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
+    sess=Depends(auth.require_reader),
 ):
-    query = db.query(models.Alert)
+    query = auth.scope_alerts(db.query(models.Alert), sess)
     if severity:
         query = query.filter(models.Alert.severity == severity)
     if status:
@@ -44,19 +45,21 @@ def list_alerts(
 
 
 @router.get("/summary", dependencies=[Depends(auth.require_reader)])
-def alerts_summary(db: Session = Depends(get_db)):
-    by_sev = dict(db.query(models.Alert.severity, func.count()).group_by(models.Alert.severity).all())
-    by_status = dict(db.query(models.Alert.status, func.count()).group_by(models.Alert.status).all())
+def alerts_summary(db: Session = Depends(get_db), sess=Depends(auth.require_reader)):
+    base = auth.scope_alerts(db.query(models.Alert), sess)
+    ids_q = base.with_entities(models.Alert.id).scalar_subquery()
+    by_sev = dict(base.with_entities(models.Alert.severity, func.count()).group_by(models.Alert.severity).all())
+    by_status = dict(base.with_entities(models.Alert.status, func.count()).group_by(models.Alert.status).all())
     techniques = Counter()
-    for (ids,) in db.query(models.Alert.mitre_techniques).all():
+    for (ids,) in base.with_entities(models.Alert.mitre_techniques).all():
         for tid in (ids or "").split(","):
             if tid:
                 techniques[tid] += 1
     tactics = Counter()
     for tid, n in techniques.items():
         tactics[mitre.TECHNIQUES.get(tid, {}).get("tactic", "Unknown")] += n
-    hosts = db.query(func.count(func.distinct(models.Alert.host))).scalar() or 0
-    events = db.query(func.count(models.Event.id)).scalar() or 0
+    hosts = base.with_entities(func.count(func.distinct(models.Alert.host))).scalar() or 0
+    events = db.query(func.count(models.Event.id)).filter(models.Event.alert_id.in_(ids_q)).scalar() or 0
     return {
         "total": sum(by_sev.values()),
         "by_severity": {k: by_sev.get(k, 0) for k in ("Critical", "Medium", "Low")},
@@ -72,15 +75,16 @@ def alerts_summary(db: Session = Depends(get_db)):
 
 
 @router.get("/{alert_id}", response_model=schemas.AlertDetailOut, dependencies=[Depends(auth.require_reader)])
-def get_alert(alert_id: int, db: Session = Depends(get_db)):
-    alert = _get_alert(db, alert_id)
+def get_alert(alert_id: int, db: Session = Depends(get_db), sess=Depends(auth.require_reader)):
+    alert = _get_alert(db, alert_id, sess)
     alert.events.sort(key=lambda e: e.timestamp)
     return alert
 
 
-@router.patch("/{alert_id}/status", response_model=schemas.AlertOut, dependencies=[Depends(auth.require_user)])
-def update_status(alert_id: int, body: schemas.AlertStatusUpdate, db: Session = Depends(get_db)):
-    alert = _get_alert(db, alert_id)
+@router.patch("/{alert_id}/status", response_model=schemas.AlertOut)
+def update_status(alert_id: int, body: schemas.AlertStatusUpdate, db: Session = Depends(get_db),
+                  sess=Depends(auth.require_user)):
+    alert = _get_alert(db, alert_id, sess)
     alert.status = body.status
     db.commit()
     db.refresh(alert)
@@ -90,10 +94,11 @@ def update_status(alert_id: int, body: schemas.AlertStatusUpdate, db: Session = 
 @router.post(
     "/{alert_id}/investigate",
     response_model=schemas.InvestigateOut,
-    dependencies=[Depends(auth.require_user), Depends(limit_ai)],
+    dependencies=[Depends(limit_ai)],
 )
-def investigate(alert_id: int, refresh: bool = False, db: Session = Depends(get_db)):
-    alert = _get_alert(db, alert_id)
+def investigate(alert_id: int, refresh: bool = False, db: Session = Depends(get_db),
+                sess=Depends(auth.require_user)):
+    alert = _get_alert(db, alert_id, sess)
     events = sorted(alert.events, key=lambda e: e.timestamp)
     technique_ids = [t for t in (alert.mitre_techniques or "").split(",") if t]
     mitre_info = mitre.enrich(technique_ids)
@@ -129,8 +134,9 @@ def investigate(alert_id: int, refresh: bool = False, db: Session = Depends(get_
 ALLOWED_EXTENSIONS = (".jsonl", ".json", ".log", ".txt", ".ndjson")
 
 
-@router.post("/ingest-logs", dependencies=[Depends(auth.require_user), Depends(limit_ingest)])
-async def ingest_logs(file: UploadFile = File(...), db: Session = Depends(get_db)):
+@router.post("/ingest-logs", dependencies=[Depends(limit_ingest)])
+async def ingest_logs(file: UploadFile = File(...), db: Session = Depends(get_db),
+                      sess=Depends(auth.require_user)):
     """Upload a JSONL Sysmon / Windows Event Log file and run it through detection."""
     filename = (file.filename or "").lower()
     if not filename.endswith(ALLOWED_EXTENSIONS):
@@ -172,7 +178,7 @@ async def ingest_logs(file: UploadFile = File(...), db: Session = Depends(get_db
     if not raw_events:
         raise HTTPException(400, "No valid JSON events found in the uploaded file.")
 
-    created = log_parser.ingest_and_detect(db, raw_events)
+    created = log_parser.ingest_and_detect(db, raw_events, owner=sess.username.lower())
     return {
         "ingested_events": len(raw_events),
         "skipped_lines": skipped,

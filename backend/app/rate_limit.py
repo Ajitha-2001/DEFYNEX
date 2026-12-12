@@ -17,9 +17,10 @@ import threading
 import time
 from collections import deque
 
-from fastapi import HTTPException, Request
+from fastapi import Depends, HTTPException, Request
 
 from . import config
+from .auth import require_user
 
 _calls: dict[str, deque] = {}
 _lock = threading.Lock()
@@ -54,7 +55,7 @@ def _sweep(now: float, window: int) -> None:
 def check(key: str, limit: int, window: int = 3600) -> None:
     now = time.time()
     with _lock:
-        _sweep(now, 3600)
+        _sweep(now, 86400)
         history = _calls.setdefault(key, deque())
         while history and history[0] <= now - window:
             history.popleft()
@@ -68,17 +69,36 @@ def check(key: str, limit: int, window: int = 3600) -> None:
         history.append(now)
 
 
-def limit_ai(request: Request) -> None:
-    check(f"ai:{client_ip(request)}", config.AI_LIMIT_PER_HOUR)
+def _per_user(bucket: str, request: Request, limit: int) -> None:
+    """Limit by IP *and* by signed-in user, so rotating IPs or sharing one
+    IP between many accounts cannot dodge or exhaust the budget. Ordering
+    matters: the signed-in user is resolved by the route's own dependency
+    first (FastAPI caches it), see auth.require_user."""
+    check(f"{bucket}:{client_ip(request)}", limit)
+    user = getattr(request.state, "username", None)
+    if user:
+        check(f"{bucket}:user:{user}", limit)
 
 
-def limit_ingest(request: Request) -> None:
-    check(f"ingest:{client_ip(request)}", config.INGEST_LIMIT_PER_HOUR)
+def limit_ai(request: Request, sess=Depends(require_user)) -> None:
+    request.state.username = sess.username.lower()
+    _per_user("ai", request, config.AI_LIMIT_PER_HOUR)
 
 
-def limit_ioc(request: Request) -> None:
-    check(f"ioc:{client_ip(request)}", config.IOC_LIMIT_PER_HOUR)
+def limit_ingest(request: Request, sess=Depends(require_user)) -> None:
+    request.state.username = sess.username.lower()
+    _per_user("ingest", request, config.INGEST_LIMIT_PER_HOUR)
+
+
+def limit_ioc(request: Request, sess=Depends(require_user)) -> None:
+    request.state.username = sess.username.lower()
+    _per_user("ioc", request, config.IOC_LIMIT_PER_HOUR)
 
 
 def limit_login(request: Request) -> None:
     check(f"login:{client_ip(request)}", config.LOGIN_LIMIT_PER_15_MIN, window=900)
+
+
+def limit_register(request: Request) -> None:
+    """Sign-ups are much scarcer than logins: a few per IP per day."""
+    check(f"register:{client_ip(request)}", config.REGISTER_LIMIT_PER_DAY, window=86400)
