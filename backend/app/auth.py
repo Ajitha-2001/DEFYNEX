@@ -13,6 +13,7 @@ import getpass
 import hashlib
 import hmac
 import logging
+import re
 import secrets
 import sys
 from datetime import timedelta
@@ -219,46 +220,83 @@ def require_user(request: Request, db: Session = Depends(get_db)) -> models.User
     return sess
 
 
-def require_reader(request: Request, db: Session = Depends(get_db)) -> Optional[models.UserSession]:
-    """Read access: open when DEFYNEX_PUBLIC_READ=true, otherwise sign-in."""
-    if config.PUBLIC_READ:
-        return _lookup(request, db)
-    return require_user(request, db)
-
-
 def is_admin(sess: Optional[models.UserSession]) -> bool:
     return bool(sess) and sess.username.lower() == config.ADMIN_USERNAME.lower()
 
 
-def is_analyst(sess: Optional[models.UserSession]) -> bool:
-    """Full console access: the admin and accounts listed in DEFYNEX_USERS.
-    Everyone who signed up themselves is a chat-only member."""
-    return bool(sess) and (is_admin(sess) or sess.username.lower() in config.EXTRA_USERS)
+ANON_COOKIE = "__Host-dfx_anon" if config.COOKIE_SECURE else "dfx_anon"
+_ANON_RE = re.compile(r"^[A-Za-z0-9_-]{20,64}$")
 
 
-def role_of(sess: Optional[models.UserSession]) -> Optional[str]:
-    if not sess:
-        return None
-    return "analyst" if is_analyst(sess) else "member"
+class Actor:
+    """Who is making a request: a signed-in user, or an anonymous visitor
+    identified only by a random cookie (so their uploads stay theirs)."""
+
+    def __init__(self, sess: Optional[models.UserSession], anon_id: Optional[str]):
+        self.sess = sess
+        self.anon_id = anon_id
+
+    @property
+    def signed_in(self) -> bool:
+        return self.sess is not None
+
+    @property
+    def is_admin(self) -> bool:
+        return is_admin(self.sess)
+
+    @property
+    def owner(self) -> Optional[str]:
+        if self.sess:
+            return self.sess.username.lower()
+        return f"anon:{self.anon_id}" if self.anon_id else None
+
+    def ensure_owner(self, response) -> str:
+        """Give an anonymous visitor a private id the first time they upload."""
+        if not self.sess and not self.anon_id:
+            self.anon_id = secrets.token_urlsafe(24)
+            response.set_cookie(
+                ANON_COOKIE, self.anon_id, max_age=30 * 86400, httponly=True,
+                secure=config.COOKIE_SECURE, samesite="strict", path="/",
+            )
+        return self.owner
 
 
-def require_analyst(request: Request, db: Session = Depends(get_db)) -> models.UserSession:
-    sess = require_user(request, db)
-    if not is_analyst(sess):
-        raise HTTPException(403, "Your account can use the AI assistant only.")
-    return sess
+def get_actor(request: Request, db: Session = Depends(get_db)) -> Actor:
+    """Anyone may call this: signed in, or anonymous."""
+    anon = request.cookies.get(ANON_COOKIE, "")
+    return Actor(_lookup(request, db), anon if _ANON_RE.match(anon) else None)
 
 
-def scope_alerts(query, sess: Optional[models.UserSession]):
-    """Restrict an Alert query to what this session may see.
+def write_actor(request: Request, db: Session = Depends(get_db)) -> Actor:
+    """For state-changing calls open to everyone. Signed-in users must send
+    their CSRF token; anonymous visitors must send the X-Defynex header, which
+    a foreign website cannot add to a cross-origin request without CORS
+    approval (and the Origin allow-list plus SameSite=Strict cookies back it up)."""
+    actor = get_actor(request, db)
+    if actor.sess:
+        sent = request.headers.get("x-csrf-token", "")
+        if not sent or not hmac.compare_digest(sent, actor.sess.csrf_token):
+            raise HTTPException(403, "Invalid or missing CSRF token.")
+    elif request.headers.get("x-defynex") != "1":
+        raise HTTPException(403, "Missing request header.")
+    return actor
 
-    admin -> everything; member -> own uploads; anonymous (public read) ->
-    only shared/demo alerts that have no owner."""
-    if is_admin(sess):
+
+def ai_actor(actor: Actor = Depends(write_actor)) -> Actor:
+    """AI features (chat, AI summaries, reports) need a signed-in account."""
+    if not actor.sess:
+        raise HTTPException(401, "Sign in to use the AI assistant.")
+    return actor
+
+
+def scope_alerts(query, actor: "Actor"):
+    """What this visitor may see: shared demo alerts (no owner) plus their
+    own uploads. The admin sees everything."""
+    if actor.is_admin:
         return query
-    if sess is None:
+    if actor.owner is None:
         return query.filter(models.Alert.owner.is_(None))
-    return query.filter(models.Alert.owner == sess.username.lower())
+    return query.filter(models.Alert.owner.is_(None) | (models.Alert.owner == actor.owner))
 
 
 def _cli() -> None:

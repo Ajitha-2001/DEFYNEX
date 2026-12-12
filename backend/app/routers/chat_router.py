@@ -10,23 +10,23 @@ router = APIRouter(prefix="/api", tags=["chat", "reports"])
 
 
 @router.post("/chat", response_model=schemas.ChatOut, dependencies=[Depends(limit_ai)])
-def chat(body: schemas.ChatIn, db: Session = Depends(get_db), sess=Depends(auth.require_user)):
+def chat(body: schemas.ChatIn, db: Session = Depends(get_db), actor=Depends(auth.ai_actor)):
     alert, events, mitre_info = None, [], []
     if body.alert_id:
-        alert = _get_alert(db, body.alert_id, sess)
+        alert = _get_alert(db, body.alert_id, actor)
         events = sorted(alert.events, key=lambda e: e.timestamp)
         mitre_info = mitre.enrich([t for t in (alert.mitre_techniques or "").split(",") if t])
 
     reply, ai_generated = ai_assistant.chat(body.message, alert, events, mitre_info)
-    db.add(models.ChatMessage(alert_id=body.alert_id, owner=sess.username.lower(), role="user", content=body.message))
-    db.add(models.ChatMessage(alert_id=body.alert_id, owner=sess.username.lower(), role="assistant", content=reply))
+    db.add(models.ChatMessage(alert_id=body.alert_id, owner=actor.owner, role="user", content=body.message))
+    db.add(models.ChatMessage(alert_id=body.alert_id, owner=actor.owner, role="assistant", content=reply))
     db.commit()
     return schemas.ChatOut(reply=reply, ai_generated=ai_generated)
 
 
 @router.post("/alerts/{alert_id}/report", dependencies=[Depends(limit_ai)])
-def generate_report(alert_id: int, db: Session = Depends(get_db), sess=Depends(auth.require_analyst)):
-    alert = _get_alert(db, alert_id, sess)
+def generate_report(alert_id: int, db: Session = Depends(get_db), actor=Depends(auth.ai_actor)):
+    alert = _get_alert(db, alert_id, actor)
     events = sorted(alert.events, key=lambda e: e.timestamp)
     mitre_info = mitre.enrich([t for t in (alert.mitre_techniques or "").split(",") if t])
 

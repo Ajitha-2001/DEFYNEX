@@ -112,12 +112,12 @@ def _rule_based_summary(alert, events: List, mitre_info: List[dict]) -> str:
     )
 
 
-def explain_alert(alert, events: List, mitre_info: List[dict]) -> Tuple[str, bool]:
+def explain_alert(alert, events: List, mitre_info: List[dict], use_ai: bool = True) -> Tuple[str, bool]:
     prompt = _alert_context(alert, events, mitre_info) + (
         "\n\nIn 3-5 sentences, explain what happened, why it is concerning, and what an "
         "analyst should check or do next."
     )
-    result = _call_llm(ANALYST_SYSTEM_PROMPT, prompt, max_tokens=500)
+    result = _call_llm(ANALYST_SYSTEM_PROMPT, prompt, max_tokens=500) if use_ai else None
     if result:
         return result, True
     return _rule_based_summary(alert, events, mitre_info), False

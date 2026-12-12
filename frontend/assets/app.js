@@ -109,6 +109,7 @@
     let body;
     if (json !== undefined) { headers["Content-Type"] = "application/json"; body = JSON.stringify(json); }
     if (form) body = form;
+    headers["X-Defynex"] = "1";
     if (method !== "GET" && state.session.csrf_token) headers["X-CSRF-Token"] = state.session.csrf_token;
     let res;
     try {
@@ -132,7 +133,7 @@
 
   // ---------------------------------------------------------------- state
   const state = {
-    session: { authenticated: false, public_read: false, allow_register: false, google_enabled: false, role: null, csrf_token: null, username: null },
+    session: { authenticated: false, public_read: false, allow_register: false, google_enabled: false, csrf_token: null, username: null },
     view: "overview",
     alertId: null,
     alerts: [],
@@ -142,8 +143,10 @@
     healthy: null,
     ready: false,
   };
-  const canRead = () => state.session.authenticated || state.session.public_read;
-  const canWrite = () => state.session.authenticated;
+  // Everything except the AI features works without signing in.
+  const canRead = () => true;
+  const canWrite = () => true;
+  const canAI = () => state.session.authenticated;
 
   function setHealth(on) {
     // API status is intentionally not shown on the site (it looked like a demo).
@@ -158,7 +161,7 @@
   function setSession(s) {
     const was = state.session.authenticated;
     state.session = {
-      authenticated: !!s.authenticated, public_read: !!s.public_read, allow_register: !!s.allow_register, google_enabled: !!s.google_enabled, role: s.role || null,
+      authenticated: !!s.authenticated, public_read: !!s.public_read, allow_register: !!s.allow_register, google_enabled: !!s.google_enabled,
       csrf_token: s.csrf_token || null, username: s.username || null,
     };
     const btn = $("#auth-btn");
@@ -167,10 +170,6 @@
     foot.replaceChildren(...(state.session.authenticated
       ? [h("strong", { text: state.session.username }), "Signed in"]
       : ["Not signed in"]));
-    // Self-registered members get the AI assistant only.
-    const member = state.session.authenticated && state.session.role === "member";
-    $$(".rail-btn").forEach(b => { b.hidden = member && b.dataset.view !== "chat"; });
-    if (member && state.view !== "chat") go("chat");
     if (was !== state.session.authenticated) { state.alerts = []; state.summary = null; refreshData().then(render); }
   }
 
@@ -297,7 +296,7 @@
     const v = state.view;
     let node;
     if (!state.ready) node = h("div", { class: "view" }, h("div", { class: "sk" }));
-    else if (!canRead() || ((v === "ioc" || v === "chat") && !canWrite())) node = gateView(v);
+    else if (v === "chat" && !canAI()) node = gateView(v);
     else if (v === "overview") node = overviewView();
     else if (v === "alerts") node = alertsView();
     else if (v === "investigate") node = investigateView(state.alertId);
@@ -307,11 +306,11 @@
   }
 
   function gateView(v) {
-    const what = { ioc: "check indicators against threat intel", chat: "ask the AI assistant" }[v] || "see alerts and investigations";
+    const what = "chat with the AI assistant";
     return h("div", { class: "gate view" }, h("div", { class: "gate-inner" },
       icon("lock", "lock"),
       h("h3", { text: "Sign in to " + what }),
-      h("p", { text: "Incident data and AI tools are only available to signed-in analysts on this Defynex server." }),
+      h("p", { text: "The AI assistant is free for everyone with an account. Alerts, log uploads and the IOC analyzer work without signing in." }),
       h("button", { class: "btn btn-signal", type: "button", text: "Sign in", onclick: openLogin }),
     ));
   }
@@ -517,14 +516,6 @@
 
     // Techniques from the alert itself (works without sign-in in public-read mode).
     const techIds = (detail.mitre_techniques || "").split(",").filter(Boolean);
-    if (!canWrite()) {
-      mitreBox.replaceChildren(...(techIds.length ? techIds.map(t => h("div", { class: "mitre" }, h("code", { text: t }), h("span", { text: "Technique" }), h("small", { text: "Sign in for details" }))) : [h("p", { class: "status", text: "No techniques mapped." })]));
-      summaryTag.textContent = "Sign in required";
-      summaryP.textContent = "Sign in to generate the AI investigation summary and next steps for this alert.";
-      recs.replaceChildren(h("li", { text: "Sign in to see recommended actions." }));
-      return;
-    }
-
     const runInvestigation = async (refresh = false) => {
       summaryTag.textContent = "Analysing"; summaryP.textContent = ""; summaryP.classList.add("caret");
       try {
@@ -551,9 +542,10 @@
   function reportCard(id) {
     const body = h("div", { class: "card-b report-body" }, h("p", { class: "status", text: "Generate a structured report with executive summary, root cause, affected systems, indicators and recommendations." }));
     const dl = h("button", { class: "btn btn-line btn-sm", type: "button", text: "Download .md", hidden: true });
-    const gen = h("button", { class: "btn btn-signal btn-sm", type: "button", text: "Generate report", disabled: !canWrite() });
+    const gen = h("button", { class: "btn btn-signal btn-sm", type: "button", text: canAI() ? "Generate report" : "Sign in for AI report" });
     let report = null;
     gen.addEventListener("click", async () => {
+      if (!canAI()) { openLogin(); return; }
       gen.disabled = true; gen.replaceChildren(h("span", { class: "spin" }), "Writing report");
       try {
         report = await api(`/api/alerts/${id}/report`, { method: "POST" });
@@ -608,12 +600,12 @@
     const draw = m => h("div", { class: "msg " + (m.role === "user" ? "me" : "ai"), text: m.content });
     history.forEach(m => log.append(draw(m)));
 
-    const ta = h("textarea", { rows: 1, maxLength: 2000, placeholder: alertId ? "Ask about this incident" : "Ask a security question", attrs: { "aria-label": "Message" }, disabled: !canWrite() });
-    const send = h("button", { class: "btn btn-signal", type: "button", attrs: { "aria-label": "Send" }, disabled: !canWrite() }, icon("send"));
+    const ta = h("textarea", { rows: 1, maxLength: 2000, placeholder: alertId ? "Ask about this incident" : "Ask a security question", attrs: { "aria-label": "Message" }, disabled: !canAI() });
+    const send = h("button", { class: "btn btn-signal", type: "button", attrs: { "aria-label": "Send" }, disabled: !canAI() }, icon("send"));
     const suggestions = alertId
       ? ["Why is this rated critical?", "What should I contain first?", "Which accounts are at risk?"]
       : ["What is MITRE T1003?", "How do I triage a brute-force alert?", "How do attackers abuse certutil?"];
-    const sug = h("div", { class: "suggest" }, ...suggestions.map(s => h("button", { class: "chip", type: "button", text: s, disabled: !canWrite(), onclick: () => { ta.value = s; submit(); } })));
+    const sug = h("div", { class: "suggest" }, ...suggestions.map(s => h("button", { class: "chip", type: "button", text: s, disabled: !canAI(), onclick: () => { ta.value = s; submit(); } })));
     if (history.length) sug.hidden = true;
 
     let busy = false;
@@ -642,7 +634,7 @@
 
     const card = h("div", { class: "card chat" },
       mode === "compact" ? h("div", { class: "card-h" }, h("h4", { text: "Ask about this incident" })) : null,
-      log, !canWrite() ? h("div", { class: "suggest" }, h("p", { class: "status", text: "Sign in to ask questions." })) : null, sug,
+      log, !canAI() ? h("div", { class: "suggest" }, h("button", { class: "btn btn-signal btn-sm", type: "button", text: "Sign in to chat with the AI", onclick: openLogin })) : null, sug,
       h("div", { class: "composer" }, ta, send));
     if (mode === "compact") log.style.maxHeight = "340px";
     return card;
