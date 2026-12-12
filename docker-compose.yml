@@ -2,22 +2,29 @@ services:
   backend:
     build: ./backend
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
+    env_file: .env
     environment:
-      GROQ_API_KEY: ${GROQ_API_KEY:-}
-      COARENA_API_KEY: ${COARENA_API_KEY:-}
-      DEFYNEX_MODEL: ${DEFYNEX_MODEL:-claude-fable-5}
-      VT_API_KEY: ${VT_API_KEY:-}
       DEFYNEX_DB_PATH: /app/data/Defynex.db
     volumes:
       - defynex_data:/app/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    restart: unless-stopped
 
   frontend:
     build: ./frontend
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       - backend
+    restart: unless-stopped
 
 volumes:
   defynex_data:

@@ -1,17 +1,18 @@
-from fastapi import APIRouter, HTTPException
-from .. import schemas, ioc
+from fastapi import APIRouter, Depends, HTTPException
+
+from .. import auth, ioc, schemas
+from ..rate_limit import limit_ioc
 
 router = APIRouter(prefix="/api/ioc", tags=["ioc"])
 
-ALLOWED_TYPES = {"ip", "url", "hash"}
 
-
-@router.post("/analyze", response_model=schemas.IOCResult)
+@router.post(
+    "/analyze",
+    response_model=schemas.IOCResult,
+    dependencies=[Depends(auth.require_user), Depends(limit_ioc)],
+)
 def analyze_ioc(body: schemas.IOCQuery):
-    if body.type not in ALLOWED_TYPES:
-        raise HTTPException(400, "type must be ip, url, or hash")
     value = body.value.strip()
     if not value:
         raise HTTPException(400, "value must not be empty")
-    result = ioc.analyze(value, body.type)
-    return result
+    return ioc.analyze(value, body.type)

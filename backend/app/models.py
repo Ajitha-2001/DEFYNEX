@@ -1,38 +1,49 @@
-from datetime import datetime
+from datetime import datetime, timezone
+
 from sqlalchemy import Column, Integer, String, DateTime, Text, ForeignKey
 from sqlalchemy.orm import relationship
+
 from .database import Base
+
+
+def utcnow() -> datetime:
+    # Naive UTC, consistent with what SQLite stores.
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 class Alert(Base):
     __tablename__ = "alerts"
 
     id = Column(Integer, primary_key=True, index=True)
-    title = Column(String, nullable=False)
-    severity = Column(String, nullable=False)          # Critical / Medium / Low
-    status = Column(String, default="Open")             # Open / Investigating / Closed
-    source = Column(String, nullable=False)             # e.g. Sysmon, Windows Event Log
-    host = Column(String, nullable=True)
-    user = Column(String, nullable=True)
+    title = Column(String(300), nullable=False)
+    severity = Column(String(16), nullable=False, index=True)   # Critical / Medium / Low
+    status = Column(String(16), default="Open", index=True)      # Open / Investigating / Closed
+    source = Column(String(120), nullable=False)
+    host = Column(String(255), nullable=True, index=True)
+    user = Column(String(255), nullable=True)
     description = Column(Text, nullable=True)
     mitre_techniques = Column(Text, nullable=True)       # comma separated technique IDs
-    raw_event_ids = Column(Text, nullable=True)          # comma separated Event.id
-    created_at = Column(DateTime, default=datetime.utcnow)
+    raw_event_ids = Column(Text, nullable=True)
+    # Cached AI investigation summary, so re-opening an alert does not
+    # spend AI quota every time.
+    ai_summary = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=utcnow, index=True)
+    updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
 
     events = relationship("Event", back_populates="alert", cascade="all, delete-orphan")
 
 
 class Event(Base):
-    """A single parsed log line (Sysmon / Windows Event Log row) tied to an alert's timeline."""
+    """A single parsed log line tied to an alert's timeline."""
     __tablename__ = "events"
 
     id = Column(Integer, primary_key=True, index=True)
-    alert_id = Column(Integer, ForeignKey("alerts.id"))
+    alert_id = Column(Integer, ForeignKey("alerts.id"), index=True)
     timestamp = Column(DateTime, nullable=False)
-    event_type = Column(String, nullable=False)
+    event_type = Column(String(64), nullable=False)
     detail = Column(Text, nullable=False)
-    host = Column(String, nullable=True)
-    user = Column(String, nullable=True)
+    host = Column(String(255), nullable=True)
+    user = Column(String(255), nullable=True)
 
     alert = relationship("Alert", back_populates="events")
 
@@ -42,6 +53,21 @@ class ChatMessage(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     alert_id = Column(Integer, ForeignKey("alerts.id"), nullable=True)
-    role = Column(String, nullable=False)   # user / assistant
+    role = Column(String(16), nullable=False)
     content = Column(Text, nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
+
+
+class UserSession(Base):
+    """Server-side analyst session. Only a SHA-256 hash of the session token
+    is stored, so a leaked database cannot be replayed as live sessions."""
+    __tablename__ = "user_sessions"
+
+    id = Column(Integer, primary_key=True)
+    token_hash = Column(String(64), unique=True, nullable=False, index=True)
+    csrf_token = Column(String(64), nullable=False)
+    username = Column(String(120), nullable=False)
+    created_at = Column(DateTime, default=utcnow, nullable=False)
+    expires_at = Column(DateTime, nullable=False, index=True)
+    ip = Column(String(64), nullable=True)
+    user_agent = Column(String(255), nullable=True)

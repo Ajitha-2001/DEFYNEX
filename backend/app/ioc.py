@@ -1,8 +1,14 @@
+import difflib
+import ipaddress
+import logging
 import os
 import re
-import difflib
+from typing import Dict, Optional
+from urllib.parse import urlsplit
+
 import httpx
-from typing import Dict
+
+log = logging.getLogger("defynex.ioc")
 
 VT_API_KEY = os.getenv("VT_API_KEY", "")
 
@@ -18,114 +24,139 @@ KNOWN_MALICIOUS_HASHES = {
 }
 
 BRAND_KEYWORDS = ["paypal", "google", "microsoft", "apple", "amazon", "bankofamerica", "chase", "netflix"]
-SUSPICIOUS_TLDS = [".xyz", ".top", ".click", ".zip", ".rest", ".gq", ".tk", ".loan"]
+SUSPICIOUS_TLDS = (".xyz", ".top", ".click", ".zip", ".rest", ".gq", ".tk", ".loan", ".mov", ".cf", ".ml")
+URL_SHORTENERS = {"bit.ly", "tinyurl.com", "t.co", "goo.gl", "is.gd", "ow.ly", "cutt.ly", "rb.gy"}
+CRED_WORDS = ("login", "signin", "secure", "verify", "account", "update", "wallet", "password")
 
-
+_HASH_RE = re.compile(r"^[a-f0-9]{32}$|^[a-f0-9]{40}$|^[a-f0-9]{64}$")
 _LEET_TABLE = str.maketrans({"0": "o", "1": "l", "3": "e", "4": "a", "5": "s", "7": "t"})
 
 
-def _looks_like_typosquat(domain: str) -> str | None:
-    # Look at every hyphen/dot-separated token in the domain (not just the
-    # whole label), and normalize common digit-for-letter substitutions
-    # (paypa1 -> paypal) before comparing against known brand names.
-    core = domain.split(".")[0].lower()
-    tokens = [t for t in re.split(r"[^a-z0-9]+", core) if t]
+def _looks_like_typosquat(host: str) -> Optional[str]:
+    labels = host.lower().split(".")
+    registrable = labels[-2] if len(labels) >= 2 else labels[0]
+    tokens = [t for t in re.split(r"[^a-z0-9]+", ".".join(labels[:-1]) or registrable) if t]
     for token in tokens:
         normalized = token.translate(_LEET_TABLE)
         for brand in BRAND_KEYWORDS:
+            if token == brand and registrable == brand:
+                continue  # the real brand domain
             if normalized == brand and token != brand:
                 return brand
-            ratio = difflib.SequenceMatcher(None, normalized, brand).ratio()
-            if ratio > 0.8 and normalized != brand:
+            if normalized != brand and difflib.SequenceMatcher(None, normalized, brand).ratio() > 0.8:
                 return brand
+            if token == brand and registrable != brand:
+                return brand  # brand used as a sub-label of another domain
     return None
 
 
+def _verdict(risk: int) -> str:
+    return "High Risk" if risk >= 50 else "Suspicious" if risk >= 20 else "Low Risk"
+
+
 def analyze_url(url: str) -> Dict:
-    reasons = []
-    risk = 0
-    m = re.search(r"https?://([^/]+)", url)
-    domain = m.group(1) if m else url
+    reasons, risk = [], 0
+    has_scheme = bool(re.match(r"^[a-z][a-z0-9+.-]*://", url, re.I))
+    candidate = url if has_scheme else "http://" + url
+    try:
+        parts = urlsplit(candidate)
+        host = (parts.hostname or "").rstrip(".")
+    except ValueError:
+        host = ""
+    if not host:
+        return {"value": url, "type": "url", "verdict": "Invalid", "risk_score": 0,
+                "reasons": ["Could not parse a host name from this URL"], "details": {}}
 
-    typosquat_target = _looks_like_typosquat(domain)
-    if typosquat_target:
-        reasons.append(f"Domain closely resembles '{typosquat_target}' (possible typosquat)")
+    details = {"domain": host, "scheme": parts.scheme if has_scheme else "unspecified"}
+    try:
+        ipaddress.ip_address(host.strip("[]"))
+        reasons.append("URL points at a raw IP address instead of a domain name")
+        risk += 25
+    except ValueError:
+        pass
+
+    if has_scheme and parts.scheme == "http":
+        reasons.append("Unencrypted HTTP link")
+        risk += 5
+    if parts.username or "@" in (parts.netloc or ""):
+        reasons.append("Contains user-info before '@' — a classic trick to disguise the real host")
+        risk += 30
+    if host.startswith("xn--") or ".xn--" in host:
+        reasons.append("Punycode (internationalised) domain — check for look-alike characters")
+        risk += 25
+
+    target = _looks_like_typosquat(host)
+    if target:
+        reasons.append(f"Domain closely resembles '{target}' (possible typosquat)")
         risk += 40
-
-    if any(domain.endswith(tld) for tld in SUSPICIOUS_TLDS):
+    if host.endswith(SUSPICIOUS_TLDS):
         reasons.append("Uses a TLD commonly abused for phishing/malware")
         risk += 15
-
-    if re.search(r"\d", domain.replace(".", "")):
-        # digits standing in for letters, e.g. paypa1
-        if re.search(r"[a-z]+\d[a-z]*\.", domain.lower()):
-            reasons.append("Domain contains digit-for-letter substitution (e.g. '1' for 'l')")
-            risk += 20
-
-    if "login" in url.lower() or "secure" in url.lower() or "verify" in url.lower():
-        reasons.append("URL path uses credential-harvesting language (login/secure/verify)")
+    if re.search(r"[a-z]+\d[a-z]*\.", host):
+        reasons.append("Domain contains digit-for-letter substitution (e.g. '1' for 'l')")
+        risk += 20
+    if host in URL_SHORTENERS:
+        reasons.append("URL shortener hides the final destination")
         risk += 15
-
-    if len(domain) > 30:
+    lowered = url.lower()
+    if any(w in lowered for w in CRED_WORDS):
+        reasons.append("Uses credential-harvesting language (login / verify / account…)")
+        risk += 15
+    if host.count(".") >= 4:
+        reasons.append("Deeply nested sub-domains")
+        risk += 10
+    if len(host) > 30:
         reasons.append("Unusually long domain name")
         risk += 5
 
     if not reasons:
         reasons.append("No known indicators matched; treat as unverified rather than confirmed-safe")
         risk = 5
-
     risk = min(risk, 100)
-    verdict = "High Risk" if risk >= 50 else "Suspicious" if risk >= 20 else "Low Risk"
-
-    return {
-        "value": url,
-        "type": "url",
-        "verdict": verdict,
-        "risk_score": risk,
-        "reasons": reasons,
-        "details": {"domain": domain},
-    }
+    return {"value": url, "type": "url", "verdict": _verdict(risk), "risk_score": risk,
+            "reasons": reasons, "details": details}
 
 
-def analyze_ip(ip: str) -> Dict:
-    reasons = []
-    risk = 0
-    details = {}
+def analyze_ip(value: str) -> Dict:
+    try:
+        ip = ipaddress.ip_address(value.strip())
+    except ValueError:
+        return {"value": value, "type": "ip", "verdict": "Invalid", "risk_score": 0,
+                "reasons": ["Not a valid IPv4 or IPv6 address"], "details": {}}
 
-    if not re.match(r"^\d{1,3}(\.\d{1,3}){3}$", ip):
-        return {
-            "value": ip, "type": "ip", "verdict": "Invalid", "risk_score": 0,
-            "reasons": ["Not a valid IPv4 address"], "details": {},
-        }
-
-    known = KNOWN_MALICIOUS_IPS.get(ip)
+    reasons, details = [], {"version": f"IPv{ip.version}"}
+    known = KNOWN_MALICIOUS_IPS.get(str(ip))
     if known:
         reasons.append(f"Matches known malicious IP intel: {known['threat']}")
-        details["country"] = known["country"]
-        details["previously_used_for"] = known["threat"]
+        details.update(country=known["country"], previously_used_for=known["threat"])
         risk = 90
+    elif ip.is_loopback:
+        reasons.append("Loopback address — traffic never leaves the host")
+        risk = 0
+    elif ip.is_private or ip.is_link_local:
+        reasons.append("Private / internal address range — not internet routable")
+        risk = 0
+    elif ip.is_reserved or ip.is_multicast or ip.is_unspecified:
+        reasons.append("Reserved / special-purpose address")
+        risk = 0
     else:
-        octets = [int(o) for o in ip.split(".")]
-        if octets[0] in (10,) or (octets[0] == 172 and 16 <= octets[1] <= 31) or (octets[0] == 192 and octets[1] == 168):
-            reasons.append("Private/internal IP range — not internet routable")
-            risk = 0
-        else:
-            reasons.append("No match in local threat intel table; treat as unverified rather than confirmed-safe")
-            risk = 10
+        reasons.append("No match in local threat intel; treat as unverified rather than confirmed-safe")
+        risk = 10
 
-    risk = min(risk, 100)
     verdict = "Known Malicious" if risk >= 70 else "Suspicious" if risk >= 30 else ("Internal" if risk == 0 else "Low Risk")
+    return {"value": str(ip), "type": "ip", "verdict": verdict, "risk_score": risk, "reasons": reasons, "details": details}
 
-    return {"value": ip, "type": "ip", "verdict": verdict, "risk_score": risk, "reasons": reasons, "details": details}
 
+def analyze_hash(value: str) -> Dict:
+    h = value.lower().strip()
+    if not _HASH_RE.match(h):
+        # Strict validation also stops path tricks ("../") reaching the VT URL.
+        return {"value": value, "type": "hash", "verdict": "Invalid", "risk_score": 0,
+                "reasons": ["Not a valid MD5, SHA-1 or SHA-256 hex digest"], "details": {}}
 
-def analyze_hash(file_hash: str) -> Dict:
-    file_hash_lower = file_hash.lower().strip()
-    reasons = []
-    risk = 0
-    details = {"hash_type": {32: "MD5", 40: "SHA1", 64: "SHA256"}.get(len(file_hash_lower), "Unknown")}
-
-    known = KNOWN_MALICIOUS_HASHES.get(file_hash_lower)
+    reasons, risk = [], 0
+    details = {"hash_type": {32: "MD5", 40: "SHA1", 64: "SHA256"}[len(h)]}
+    known = KNOWN_MALICIOUS_HASHES.get(h)
     if known:
         reasons.append(f"Matches local intel table: {known}")
         risk = 85
@@ -133,29 +164,33 @@ def analyze_hash(file_hash: str) -> Dict:
     if VT_API_KEY:
         try:
             resp = httpx.get(
-                f"https://www.virustotal.com/api/v3/files/{file_hash_lower}",
+                f"https://www.virustotal.com/api/v3/files/{h}",
                 headers={"x-apikey": VT_API_KEY},
                 timeout=10,
+                follow_redirects=False,
             )
             if resp.status_code == 200:
                 stats = resp.json()["data"]["attributes"]["last_analysis_stats"]
-                malicious = stats.get("malicious", 0)
-                total = sum(stats.values())
+                malicious = int(stats.get("malicious", 0))
+                total = int(sum(v for v in stats.values() if isinstance(v, int)))
                 details["virustotal"] = {"malicious": malicious, "total_engines": total}
                 if malicious > 0:
                     reasons.append(f"VirusTotal: {malicious}/{total} engines flagged this hash as malicious")
                     risk = max(risk, min(95, 30 + malicious * 5))
+                else:
+                    reasons.append(f"VirusTotal: 0/{total} engines flagged this hash")
+            elif resp.status_code == 404:
+                reasons.append("VirusTotal has never seen this hash")
         except Exception:
-            reasons.append("VirusTotal lookup failed or timed out; falling back to local intel only")
+            log.warning("VirusTotal lookup failed", exc_info=True)
+            reasons.append("Live threat-intel lookup unavailable; local intel only")
 
     if not reasons:
-        reasons.append("No match in local intel table (and no VT_API_KEY configured for live lookup)")
+        reasons.append("No match in threat intel; treat as unverified rather than confirmed-safe")
         risk = 10
-
     risk = min(risk, 100)
     verdict = "Malicious" if risk >= 70 else "Suspicious" if risk >= 30 else "Unknown / Unverified"
-
-    return {"value": file_hash, "type": "hash", "verdict": verdict, "risk_score": risk, "reasons": reasons, "details": details}
+    return {"value": h, "type": "hash", "verdict": verdict, "risk_score": risk, "reasons": reasons, "details": details}
 
 
 def analyze(value: str, ioc_type: str) -> Dict:
@@ -165,4 +200,4 @@ def analyze(value: str, ioc_type: str) -> Dict:
         return analyze_url(value)
     if ioc_type == "hash":
         return analyze_hash(value)
-    raise ValueError(f"Unknown IOC type: {ioc_type}")
+    raise ValueError("Unknown IOC type")

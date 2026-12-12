@@ -1,5 +1,5 @@
-FROM python:3.11-slim
-WORKDIR /site
-COPY . .
+FROM nginx:1.27-alpine
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY index.html dashboard.html /usr/share/nginx/html/
+COPY assets /usr/share/nginx/html/assets
 EXPOSE 3000
-CMD ["python", "-m", "http.server", "3000"]

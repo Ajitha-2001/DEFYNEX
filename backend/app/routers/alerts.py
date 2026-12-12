@@ -1,131 +1,181 @@
 import json
-import os
+from collections import Counter
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
+
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from .. import models, schemas, mitre, ai_assistant, log_parser
+from .. import ai_assistant, auth, config, log_parser, mitre, models, schemas
 from ..database import get_db
 from ..rate_limit import limit_ai, limit_ingest
 
 router = APIRouter(prefix="/api/alerts", tags=["alerts"])
 
 
-@router.get("", response_model=List[schemas.AlertOut])
-def list_alerts(severity: Optional[str] = None, status: Optional[str] = None, db: Session = Depends(get_db)):
-    if severity is not None and severity not in ("Critical", "Medium", "Low"):
-        raise HTTPException(400, "severity must be Critical, Medium, or Low")
-    if status is not None and status not in ("Open", "Investigating", "Closed"):
-        raise HTTPException(400, "status must be Open, Investigating, or Closed")
-    q = db.query(models.Alert)
-    if severity:
-        q = q.filter(models.Alert.severity == severity)
-    if status:
-        q = q.filter(models.Alert.status == status)
-    return q.order_by(models.Alert.created_at.desc()).all()
-
-
-@router.get("/summary")
-def alerts_summary(db: Session = Depends(get_db)):
-    alerts = db.query(models.Alert).all()
-    counts = {"Critical": 0, "Medium": 0, "Low": 0}
-    for a in alerts:
-        counts[a.severity] = counts.get(a.severity, 0) + 1
-    return {"total": len(alerts), "by_severity": counts}
-
-
-@router.get("/{alert_id}", response_model=schemas.AlertDetailOut)
-def get_alert(alert_id: int, db: Session = Depends(get_db)):
-    alert = db.query(models.Alert).get(alert_id)
+def _get_alert(db: Session, alert_id: int) -> models.Alert:
+    alert = db.get(models.Alert, alert_id)
     if not alert:
         raise HTTPException(404, "Alert not found")
     return alert
 
 
-@router.patch("/{alert_id}/status", response_model=schemas.AlertOut)
+@router.get("", response_model=List[schemas.AlertOut], dependencies=[Depends(auth.require_reader)])
+def list_alerts(
+    severity: Optional[schemas.Severity] = None,
+    status: Optional[schemas.Status] = None,
+    q: Optional[str] = Query(default=None, max_length=120),
+    limit: int = Query(default=200, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+):
+    query = db.query(models.Alert)
+    if severity:
+        query = query.filter(models.Alert.severity == severity)
+    if status:
+        query = query.filter(models.Alert.status == status)
+    if q:
+        # Bound parameter; LIKE wildcards in the input are escaped.
+        needle = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        query = query.filter(
+            models.Alert.title.ilike(needle, escape="\\") | models.Alert.host.ilike(needle, escape="\\")
+        )
+    return query.order_by(models.Alert.created_at.desc(), models.Alert.id.desc()).offset(offset).limit(limit).all()
+
+
+@router.get("/summary", dependencies=[Depends(auth.require_reader)])
+def alerts_summary(db: Session = Depends(get_db)):
+    by_sev = dict(db.query(models.Alert.severity, func.count()).group_by(models.Alert.severity).all())
+    by_status = dict(db.query(models.Alert.status, func.count()).group_by(models.Alert.status).all())
+    techniques = Counter()
+    for (ids,) in db.query(models.Alert.mitre_techniques).all():
+        for tid in (ids or "").split(","):
+            if tid:
+                techniques[tid] += 1
+    tactics = Counter()
+    for tid, n in techniques.items():
+        tactics[mitre.TECHNIQUES.get(tid, {}).get("tactic", "Unknown")] += n
+    hosts = db.query(func.count(func.distinct(models.Alert.host))).scalar() or 0
+    events = db.query(func.count(models.Event.id)).scalar() or 0
+    return {
+        "total": sum(by_sev.values()),
+        "by_severity": {k: by_sev.get(k, 0) for k in ("Critical", "Medium", "Low")},
+        "by_status": {k: by_status.get(k, 0) for k in ("Open", "Investigating", "Closed")},
+        "top_techniques": [
+            {"id": tid, "count": n, **mitre.TECHNIQUES.get(tid, {"name": "Unknown", "tactic": "Unknown"})}
+            for tid, n in techniques.most_common(6)
+        ],
+        "by_tactic": dict(tactics.most_common()),
+        "hosts": hosts,
+        "events": events,
+    }
+
+
+@router.get("/{alert_id}", response_model=schemas.AlertDetailOut, dependencies=[Depends(auth.require_reader)])
+def get_alert(alert_id: int, db: Session = Depends(get_db)):
+    alert = _get_alert(db, alert_id)
+    alert.events.sort(key=lambda e: e.timestamp)
+    return alert
+
+
+@router.patch("/{alert_id}/status", response_model=schemas.AlertOut, dependencies=[Depends(auth.require_user)])
 def update_status(alert_id: int, body: schemas.AlertStatusUpdate, db: Session = Depends(get_db)):
-    alert = db.query(models.Alert).get(alert_id)
-    if not alert:
-        raise HTTPException(404, "Alert not found")
-    if body.status not in ("Open", "Investigating", "Closed"):
-        raise HTTPException(400, "status must be Open, Investigating, or Closed")
+    alert = _get_alert(db, alert_id)
     alert.status = body.status
     db.commit()
     db.refresh(alert)
     return alert
 
 
-@router.post("/{alert_id}/investigate", response_model=schemas.InvestigateOut, dependencies=[Depends(limit_ai)])
-def investigate(alert_id: int, db: Session = Depends(get_db)):
-    alert = db.query(models.Alert).get(alert_id)
-    if not alert:
-        raise HTTPException(404, "Alert not found")
-
+@router.post(
+    "/{alert_id}/investigate",
+    response_model=schemas.InvestigateOut,
+    dependencies=[Depends(auth.require_user), Depends(limit_ai)],
+)
+def investigate(alert_id: int, refresh: bool = False, db: Session = Depends(get_db)):
+    alert = _get_alert(db, alert_id)
     events = sorted(alert.events, key=lambda e: e.timestamp)
-    technique_ids = alert.mitre_techniques.split(",") if alert.mitre_techniques else []
+    technique_ids = [t for t in (alert.mitre_techniques or "").split(",") if t]
     mitre_info = mitre.enrich(technique_ids)
 
-    summary = ai_assistant.explain_alert(alert, events, mitre_info)
+    ai_generated = True
+    if alert.ai_summary and not refresh:
+        summary = alert.ai_summary
+    else:
+        summary, ai_generated = ai_assistant.explain_alert(alert, events, mitre_info)
+        if ai_generated:
+            alert.ai_summary = summary
 
     recommendations = [
         f"Isolate host {alert.host} from the network pending review." if alert.host else "Isolate the affected host.",
-        "Cross-reference the mapped MITRE techniques against other recent alerts for the same host/user.",
-        "Preserve the timeline events below as evidence before remediation.",
+        "Reset credentials for the user accounts that appear in the timeline.",
+        "Hunt for the mapped MITRE techniques on other hosts in the same time window.",
+        "Preserve the timeline events as evidence before remediation.",
     ]
     if alert.status == "Open":
         alert.status = "Investigating"
-        db.commit()
+    db.commit()
 
     return schemas.InvestigateOut(
         alert_id=alert.id,
         summary=summary,
+        ai_generated=ai_generated,
         timeline=events,
         mitre=mitre_info,
         recommendations=recommendations,
     )
 
 
-MAX_UPLOAD_BYTES = int(os.getenv("DEFYNEX_MAX_UPLOAD_BYTES", "1048576"))  # 1 MB
-MAX_EVENTS = int(os.getenv("DEFYNEX_MAX_UPLOAD_EVENTS", "500"))
-ALLOWED_EXTENSIONS = (".jsonl", ".json", ".log", ".txt")
+ALLOWED_EXTENSIONS = (".jsonl", ".json", ".log", ".txt", ".ndjson")
 
 
-@router.post("/ingest-logs", dependencies=[Depends(limit_ingest)])
+@router.post("/ingest-logs", dependencies=[Depends(auth.require_user), Depends(limit_ingest)])
 async def ingest_logs(file: UploadFile = File(...), db: Session = Depends(get_db)):
     """Upload a JSONL Sysmon / Windows Event Log file and run it through detection."""
     filename = (file.filename or "").lower()
     if not filename.endswith(ALLOWED_EXTENSIONS):
-        raise HTTPException(
-            400,
-            "Upload a JSONL log file (.jsonl, .json, .log or .txt). "
-            "Other file types are not accepted.",
-        )
-    # Read at most 1 MB + 1 byte so an oversized upload is rejected
-    # without loading an unbounded file into memory.
-    data = await file.read(MAX_UPLOAD_BYTES + 1)
-    if len(data) > MAX_UPLOAD_BYTES:
-        raise HTTPException(
-            413, "File is larger than the 1 MB limit. Split it and upload in parts."
-        )
-    content = data.decode("utf-8", errors="ignore")
-    raw_events = []
-    for line in content.splitlines():
-        line = line.strip()
-        if not line:
-            continue
+        raise HTTPException(400, "Upload a JSONL log file (.jsonl, .ndjson, .json, .log or .txt).")
+    data = await file.read(config.MAX_UPLOAD_BYTES + 1)
+    if len(data) > config.MAX_UPLOAD_BYTES:
+        raise HTTPException(413, f"File is larger than {config.MAX_UPLOAD_BYTES // 1024} KB. Split it and upload in parts.")
+    try:
+        content = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise HTTPException(400, "File must be UTF-8 encoded text.")
+
+    raw_events, skipped = [], 0
+    stripped = content.strip()
+    # Accept a JSON array as well as JSON Lines.
+    if stripped.startswith("["):
         try:
-            event = json.loads(line)
+            parsed = json.loads(stripped)
         except json.JSONDecodeError:
-            continue
-        if not isinstance(event, dict):
-            continue
-        raw_events.append(event)
-        if len(raw_events) > MAX_EVENTS:
-            raise HTTPException(
-                413, "File contains more than 500 events (max 500). Split it and upload in parts."
-            )
+            raise HTTPException(400, "Could not parse the JSON array in this file.")
+        candidates = parsed if isinstance(parsed, list) else []
+    else:
+        candidates = []
+        for line in content.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                candidates.append(json.loads(line))
+            except json.JSONDecodeError:
+                skipped += 1
+    for ev in candidates:
+        if isinstance(ev, dict):
+            raw_events.append(ev)
+        else:
+            skipped += 1
+        if len(raw_events) > config.MAX_UPLOAD_EVENTS:
+            raise HTTPException(413, f"File contains more than {config.MAX_UPLOAD_EVENTS} events. Split it and upload in parts.")
     if not raw_events:
-        raise HTTPException(400, "No valid JSON lines found in uploaded file")
+        raise HTTPException(400, "No valid JSON events found in the uploaded file.")
 
     created = log_parser.ingest_and_detect(db, raw_events)
-    return {"ingested_events": len(raw_events), "alerts_created": len(created), "alert_ids": [a.id for a in created]}
+    return {
+        "ingested_events": len(raw_events),
+        "skipped_lines": skipped,
+        "alerts_created": len(created),
+        "alert_ids": [a.id for a in created],
+    }

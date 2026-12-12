@@ -1,696 +1,153 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Defynex — AI Security Analyst</title>
-<meta name="description" content="Defynex is an AI security analyst platform. It ingests Windows Event Log and Sysmon data, correlates alerts, maps them to MITRE ATT&CK, checks IOCs, and generates incident reports." />
-<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.25.6/babel.min.js"></script>
-<script src="https://cdn.tailwindcss.com"></script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Defynex — AI security analyst for Windows and Sysmon telemetry</title>
+<meta name="description" content="Defynex turns Sysmon and Windows Event Log telemetry into ranked incidents, maps every step to MITRE ATT&amp;CK, checks indicators of compromise and writes the incident report.">
+<meta name="theme-color" content="#0C1A2B">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<!-- API location. Leave empty to auto-detect (localhost → :8000, else api.<your domain>). -->
+<meta name="defynex-api" content="">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://cdnjs.cloudflare.com">
-<link rel="preconnect" href="https://cdn.tailwindcss.com">
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-<style>
-  :root{
-    --bg:#0A0D12; --panel:#12161F; --panel-2:#161B26; --border:#232838;
-    --text:#E6E9EF; --muted:#7C8494; --dim:#4B5266;
-    --critical:#FF5C5C; --medium:#FFB454; --low:#5CC8FF; --live:#7EE787;
-  }
-  html,body{background:var(--bg); color:var(--text); font-family:'Inter',sans-serif;}
-  .font-display{font-family:'Space Grotesk',sans-serif;}
-  .font-mono{font-family:'JetBrains Mono',monospace;}
-  ::-webkit-scrollbar{width:8px; height:8px;}
-  ::-webkit-scrollbar-thumb{background:#232838; border-radius:4px;}
-  ::-webkit-scrollbar-track{background:transparent;}
-  @keyframes pulse-dot{0%,100%{opacity:1;} 50%{opacity:.35;}}
-  .live-dot{animation:pulse-dot 2s ease-in-out infinite;}
-  .rail{border-left:3px solid var(--dim);}
-  .rail-critical{border-left-color:var(--critical);}
-  .rail-medium{border-left-color:var(--medium);}
-  .rail-low{border-left-color:var(--low);}
-  input:focus, textarea:focus{outline:none; box-shadow:0 0 0 2px rgba(126,231,135,0.25);}
-  html,body{overflow-x:hidden;}
-  /* Touch-sized controls (44px minimum) */
-  button, input{min-height:44px;}
-  /* Subtle fade-in only — no large background animation, no parallax */
-  @keyframes fadeIn{from{opacity:0;transform:translateY(4px);}to{opacity:1;transform:none;}}
-  .fade-in{animation:fadeIn .25s ease-out;}
-  @media (prefers-reduced-motion: reduce){
-    *,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.01ms !important;}
-    html{scroll-behavior:auto;}
-    .live-dot{animation:none;}
-    .fade-in{animation:none;}
-    .reveal{opacity:1; transform:none; transition:none;}
-  }
-  .btn-primary{background:var(--live); color:#0A0D12;}
-  .btn-primary:hover{background:#93f09c;}
-  .btn-ghost{border:1px solid var(--border); color:var(--text); background:transparent;}
-  .btn-ghost:hover{border-color:var(--muted); background:#151A25;}
-  html{scroll-behavior:smooth;}
-  .hero-glow{background:radial-gradient(640px 320px at 50% -60px, rgba(126,231,135,0.09), transparent 70%);}
-  .reveal{opacity:0; transform:translateY(14px); transition:opacity .5s ease, transform .5s ease;}
-  .reveal.visible{opacity:1; transform:none;}
-  .card-hover{transition:transform .2s ease, border-color .2s ease;}
-  .card-hover:hover{transform:translateY(-2px); border-color:#333B4E;}
-  .scanline{background:repeating-linear-gradient(180deg, rgba(255,255,255,0.02) 0px, rgba(255,255,255,0.02) 1px, transparent 1px, transparent 3px);}
-</style>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,600..800&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="assets/app.css">
+<script src="assets/app.js" defer></script>
 </head>
 <body>
-<div id="root"></div>
+<a class="skip" href="#console">Skip to the console</a>
 
-<script type="text/babel" data-presets="react">
-const { useState, useEffect, useRef, useCallback } = React;
+<!-- Icon sprite -->
+<svg class="sr-only" width="0" height="0" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-grid" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></symbol>
+    <symbol id="i-target" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12Z"/><path d="M8.5 11h.01M12 11h.01M15.5 11h.01"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/><path d="M12 3v13M7 8l5-5 5 5"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15.5" r="1.5"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6Z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7Z"/></symbol>
+  </defs>
+</svg>
 
-const API =
-  window.DEFYNEX_API_BASE ||
-  (["localhost", "127.0.0.1"].includes(window.location.hostname)
-    ? "http://localhost:8000"
-    : "https://api.defynexai.cv");
+<header class="topbar" id="topbar">
+  <a class="brand" href="#top" aria-label="Defynex home">
+    <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 4 7v8c0 7.5 5.1 13.4 12 15 6.9-1.6 12-7.5 12-15V7L16 2Z" fill="none" stroke="#2FD4B5" stroke-width="2.2" stroke-linejoin="round"/><path d="M10 17h4l2-5 2 9 2-4h2" fill="none" stroke="#E9F0F7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    Defynex
+  </a>
+  <nav class="topnav" aria-label="Sections">
+    <a href="#how">How it works</a>
+    <a href="#capabilities">Capabilities</a>
+    <a href="#console">Console</a>
+  </nav>
+  <div class="topbar-end">
+    <button class="btn btn-line btn-sm" id="auth-btn" type="button">Sign in</button>
+  </div>
+</header>
 
-const SEV = {
-  Critical: { color: "var(--critical)", rail: "rail-critical", bg: "bg-[#2A1418]" },
-  Medium:   { color: "var(--medium)",   rail: "rail-medium",   bg: "bg-[#2A2114]" },
-  Low:      { color: "var(--low)",      rail: "rail-low",      bg: "bg-[#13232B]" },
-};
-
-function Badge({ severity }) {
-  const s = SEV[severity] || SEV.Low;
-  return (
-    <span className="font-mono text-xs px-2 py-0.5 rounded border"
-      style={{ color: s.color, borderColor: s.color + "55", background: s.color + "14" }}>
-      {severity}
-    </span>
-  );
-}
-
-function StatusPill({ status }) {
-  const map = { Open: "text-[--live]", Investigating: "text-[--medium]", Closed: "text-[--dim]" };
-  return <span className={`font-mono text-xs ${map[status] || "text-[--muted]"}`}>{status}</span>;
-}
-
-function NavItem({ id, label, short, active, onClick, icon }) {
-  return (
-    <button onClick={() => onClick(id)}
-      className={`flex-1 md:flex-none md:w-full text-left justify-center md:justify-start px-1 md:px-3 py-2 rounded-md text-xs md:text-sm flex items-center gap-1 md:gap-2.5 transition whitespace-nowrap
-        ${active ? "bg-[#1A2030] text-white" : "text-[--muted] hover:text-white hover:bg-[#151A25]"}`}>
-      <span className="opacity-80">{icon}</span>
-      <span className="md:hidden">{short || label}</span>
-      <span className="hidden md:inline">{label}</span>
-    </button>
-  );
-}
-
-// ---------- Dashboard ----------
-function Dashboard({ alerts, summary, onOpenAlert, onNavigate }) {
-  const latest = alerts.slice(0, 6);
-  return (
-    <div className="p-4 sm:p-6 space-y-6">
-      <div>
-        <h1 className="font-display text-2xl font-semibold">Security Overview</h1>
-        <p className="text-[--muted] text-sm mt-1">Correlated alerts across ingested Windows Event Log / Sysmon sources.</p>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        {["Critical", "Medium", "Low"].map(sev => (
-          <div key={sev} className={`rounded-lg border border-[--border] p-4 ${SEV[sev].bg}`}>
-            <div className="font-mono text-xs" style={{ color: SEV[sev].color }}>{sev.toUpperCase()} ALERTS</div>
-            <div className="font-display text-3xl font-semibold mt-1">{summary.by_severity?.[sev] ?? 0}</div>
-          </div>
-        ))}
-      </div>
-
-      <div className="rounded-lg border border-[--border] bg-[--panel]">
-        <div className="px-4 py-3 border-b border-[--border] flex items-center justify-between">
-          <span className="font-display text-sm font-semibold">Latest Incidents</span>
-          <button onClick={() => onNavigate("alerts")} className="text-xs text-[--muted] hover:text-white">View all →</button>
-        </div>
-        <div>
-          {latest.length === 0 && <div className="p-4 sm:p-6 text-sm text-[--muted]">No alerts yet — ingest a log file from the Alerts tab to populate the dashboard.</div>}
-          {latest.map(a => (
-            <button key={a.id} onClick={() => onOpenAlert(a.id)}
-              className={`w-full text-left flex items-center justify-between px-4 py-3 border-b border-[--border] last:border-0 hover:bg-[#161C29] ${SEV[a.severity].rail} pl-4`}>
-              <div className="min-w-0">
-                <div className="text-sm truncate">{a.title}</div>
-                <div className="font-mono text-xs text-[--dim] mt-0.5">{a.host} · {new Date(a.created_at).toLocaleString()}</div>
-              </div>
-              <div className="flex items-center gap-3 shrink-0 ml-4">
-                <StatusPill status={a.status} />
-                <Badge severity={a.severity} />
-              </div>
-            </button>
-          ))}
-        </div>
+<main id="top">
+  <section class="hero" aria-labelledby="hero-title">
+    <div>
+      <h1 id="hero-title">
+        <span class="line"><span>Every alert, explained.</span></span>
+        <span class="line"><span>Every incident, investigated.</span></span>
+      </h1>
+      <p class="lede">Defynex reads your Sysmon and Windows Event Log telemetry, stitches related events into one ranked incident, maps each step to MITRE ATT&amp;CK and writes up what happened — with the evidence attached.</p>
+      <div class="ctas">
+        <a class="btn btn-signal" href="#console">Open the console</a>
+        <a class="btn btn-line" href="#how">See how it works</a>
       </div>
     </div>
-  );
-}
+    <figure class="board" id="board" aria-label="Animation: log events from one host are placed on MITRE ATT&amp;CK tactic columns and linked into a single critical incident.">
+      <svg id="board-svg" viewBox="0 0 600 500" preserveAspectRatio="xMidYMid meet" role="img" aria-hidden="true"></svg>
+      <figcaption class="sr-only">Correlating events on WKS-FIN-014</figcaption>
+    </figure>
+  </section>
 
-// ---------- Alerts list + ingest ----------
-function AlertsView({ alerts, onOpenAlert, refresh }) {
-  const [uploading, setUploading] = useState(false);
-  const [msg, setMsg] = useState(null);
-  const fileRef = useRef();
-
-  const handleUpload = async (file) => {
-    setUploading(true); setMsg(null);
-    const form = new FormData();
-    form.append("file", file);
-    try {
-      const res = await fetch(`${API}/api/alerts/ingest-logs`, { method: "POST", body: form });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Ingest failed");
-      setMsg({ ok: true, text: `Ingested ${data.ingested_events} events → ${data.alerts_created} alert(s) created.` });
-      refresh();
-    } catch (e) {
-      setMsg({ ok: false, text: e.message });
-    } finally { setUploading(false); }
-  };
-
-  return (
-    <div className="p-4 sm:p-6 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="font-display text-2xl font-semibold">Alerts</h1>
-          <p className="text-[--muted] text-sm mt-1">Upload a Sysmon / Windows Event Log JSONL file to run detection.</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <input ref={fileRef} type="file" accept=".jsonl,.json,.log,.txt" className="hidden"
-            onChange={e => e.target.files[0] && handleUpload(e.target.files[0])} />
-          <button onClick={() => fileRef.current.click()} disabled={uploading}
-            className="btn-primary font-mono text-xs px-3 py-2 rounded-md font-semibold disabled:opacity-50">
-            {uploading ? "Ingesting…" : "Upload log file"}
-          </button>
-        </div>
-      </div>
-
-      {msg && (
-        <div className={`text-xs font-mono px-3 py-2 rounded border ${msg.ok ? "border-[--live] text-[--live]" : "border-[--critical] text-[--critical]"}`}>
-          {msg.text}
-        </div>
-      )}
-
-      <div className="rounded-lg border border-[--border] bg-[--panel] divide-y divide-[--border]">
-        {alerts.length === 0 && <div className="p-4 sm:p-6 text-sm text-[--muted]">No alerts yet.</div>}
-        {alerts.map(a => (
-          <button key={a.id} onClick={() => onOpenAlert(a.id)}
-            className={`w-full text-left flex items-center justify-between px-4 py-3 hover:bg-[#161C29] ${SEV[a.severity].rail} pl-4`}>
-            <div className="min-w-0">
-              <div className="text-sm truncate">{a.title}</div>
-              <div className="font-mono text-xs text-[--dim] mt-0.5">{a.source} · {a.host} · {new Date(a.created_at).toLocaleString()}</div>
-            </div>
-            <div className="flex items-center gap-3 shrink-0 ml-4">
-              <StatusPill status={a.status} />
-              <Badge severity={a.severity} />
-            </div>
-          </button>
-        ))}
-      </div>
+  <section class="section reveal" id="how" aria-labelledby="how-title">
+    <div class="section-head">
+      <h2 id="how-title">From raw log to written incident in three steps</h2>
+      <p>No agents to install. Export the events you already collect and Defynex does the correlation work a tier-1 analyst would.</p>
     </div>
-  );
-}
+    <ol class="flow">
+      <li><h3>Upload telemetry</h3><p>Drop a JSON Lines export from Sysmon, Windows Event Log, EDR or your mail gateway. Files are size-checked and parsed as data only.</p></li>
+      <li><h3>Correlate and rank</h3><p>Events are grouped by host, matched against detection rules and rolled up into one alert per incident, ranked Critical, Medium or Low.</p></li>
+      <li><h3>Investigate and report</h3><p>Open an alert to read the AI summary, walk the timeline, ask follow-up questions and export a structured incident report.</p></li>
+    </ol>
+  </section>
 
-// ---------- Investigate view ----------
-function InvestigateView({ alertId, onBack, refreshAlerts }) {
-  const [detail, setDetail] = useState(null);
-  const [investigation, setInvestigation] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [report, setReport] = useState(null);
-  const [reportLoading, setReportLoading] = useState(false);
-  const [chatLog, setChatLog] = useState([]);
-  const [chatInput, setChatInput] = useState("");
-  const [chatBusy, setChatBusy] = useState(false);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    const d = await fetch(`${API}/api/alerts/${alertId}`).then(r => r.json());
-    setDetail(d);
-    const inv = await fetch(`${API}/api/alerts/${alertId}/investigate`, { method: "POST" }).then(r => r.json());
-    setInvestigation(inv);
-    setLoading(false);
-    refreshAlerts();
-  }, [alertId]);
-
-  useEffect(() => { load(); }, [load]);
-
-  const genReport = async () => {
-    setReportLoading(true);
-    const r = await fetch(`${API}/api/alerts/${alertId}/report`, { method: "POST" }).then(r => r.json());
-    setReport(r);
-    setReportLoading(false);
-  };
-
-  const sendChat = async () => {
-    if (!chatInput.trim()) return;
-    const message = chatInput;
-    setChatLog(l => [...l, { role: "user", content: message }]);
-    setChatInput(""); setChatBusy(true);
-    const r = await fetch(`${API}/api/chat`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ alert_id: Number(alertId), message }),
-    }).then(r => r.json());
-    setChatLog(l => [...l, { role: "assistant", content: r.reply }]);
-    setChatBusy(false);
-  };
-
-  if (loading || !detail) return <div className="p-4 sm:p-6 text-[--muted] font-mono text-sm">Loading investigation…</div>;
-
-  return (
-    <div className="p-4 sm:p-6 space-y-5 max-w-5xl">
-      <button onClick={onBack} className="text-xs text-[--muted] hover:text-white font-mono">← Back to alerts</button>
-
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="font-display text-xl font-semibold">{detail.title}</h1>
-          <div className="font-mono text-xs text-[--dim] mt-1">{detail.host} · {detail.user || "unknown user"} · {detail.source}</div>
-        </div>
-        <div className="flex items-center gap-2"><Badge severity={detail.severity} /><StatusPill status={detail.status} /></div>
-      </div>
-
-      {/* AI summary */}
-      <div className="rounded-lg border border-[--border] bg-[--panel] p-4">
-        <div className="font-display text-sm font-semibold mb-2 flex items-center gap-2">
-          <span className="text-[--live]">●</span> AI Investigation Summary
-        </div>
-        <p className="text-sm text-[#C9CFDB] leading-relaxed">{investigation.summary}</p>
-      </div>
-
-      {/* Timeline */}
-      <div className="rounded-lg border border-[--border] bg-[--panel]">
-        <div className="px-4 py-3 border-b border-[--border] font-display text-sm font-semibold">Timeline</div>
-        <div className="p-4 space-y-0 font-mono text-xs">
-          {investigation.timeline.map((e, i) => (
-            <div key={e.id} className="flex flex-col sm:flex-row gap-1 sm:gap-4 py-2 border-l-2 border-[--border] pl-4 relative">
-              <span className="absolute -left-[5px] top-3 h-2 w-2 rounded-full bg-[--live]"></span>
-              <span className="text-[--dim] w-auto sm:w-40 shrink-0">{new Date(e.timestamp).toLocaleTimeString()}</span>
-              <span className="text-[--medium] w-auto sm:w-48 shrink-0">{e.event_type}</span>
-              <span className="text-[#C9CFDB] break-words">{e.detail}</span>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* MITRE mapping */}
-      <div className="rounded-lg border border-[--border] bg-[--panel] p-4">
-        <div className="font-display text-sm font-semibold mb-3">MITRE ATT&amp;CK Mapping</div>
-        <div className="flex flex-wrap gap-2">
-          {investigation.mitre.map(t => (
-            <div key={t.id} className="border border-[--border] rounded-md px-3 py-2">
-              <div className="font-mono text-xs text-[--live]">{t.id}</div>
-              <div className="text-xs mt-0.5">{t.name}</div>
-              <div className="text-[10px] text-[--dim] mt-0.5">{t.tactic}</div>
-            </div>
-          ))}
-          {investigation.mitre.length === 0 && <div className="text-xs text-[--muted]">No techniques mapped.</div>}
-        </div>
-      </div>
-
-      {/* Recommendations */}
-      <div className="rounded-lg border border-[--border] bg-[--panel] p-4">
-        <div className="font-display text-sm font-semibold mb-2">Recommended Actions</div>
-        <ul className="text-sm text-[#C9CFDB] space-y-1.5 list-disc list-inside">
-          {investigation.recommendations.map((r, i) => <li key={i}>{r}</li>)}
+  <section class="section reveal" id="capabilities" aria-labelledby="cap-title">
+    <div class="section-head">
+      <h2 id="cap-title">What an analyst gets on every alert</h2>
+    </div>
+    <div class="caps">
+      <ul class="cap-list">
+        <li><svg aria-hidden="true"><use href="#i-layers"/></svg><div><h3>MITRE ATT&amp;CK mapping</h3><p>Each detection carries its technique IDs and tactics, so you can see where the attacker is in the kill chain at a glance.</p></div></li>
+        <li><svg aria-hidden="true"><use href="#i-spark"/></svg><div><h3>An investigation that shows its work</h3><p>The AI summary is built from the alert's own timeline. Every claim points back to an event you can read underneath it.</p></div></li>
+        <li><svg aria-hidden="true"><use href="#i-target"/></svg><div><h3>IOC, URL and hash checks</h3><p>Score an IP, link or file hash against threat intel and heuristics: typosquats, punycode, raw-IP links, VirusTotal verdicts.</p></div></li>
+        <li><svg aria-hidden="true"><use href="#i-chat"/></svg><div><h3>Ask about the incident</h3><p>Ask why something is critical or what to check next. Answers use the alert's context, not general guesses.</p></div></li>
+        <li><svg aria-hidden="true"><use href="#i-file"/></svg><div><h3>One-click incident reports</h3><p>Executive summary, root cause, affected systems, IOCs and recommendations — ready to download as Markdown.</p></div></li>
+      </ul>
+      <aside class="guard" aria-labelledby="guard-title">
+        <h3 id="guard-title">Built to hold incident data</h3>
+        <ul>
+          <li>Analyst sign-in with scrypt-hashed credentials and server-side sessions</li>
+          <li>HttpOnly, SameSite=Strict session cookie plus a per-session CSRF token</li>
+          <li>Strict Content-Security-Policy: no third-party scripts, no inline code</li>
+          <li>Per-IP rate limits on sign-in, uploads, AI and threat-intel calls</li>
+          <li>Uploaded logs are fenced off from the AI model's instructions</li>
+          <li>API keys live only on the server, never in the browser</li>
         </ul>
-      </div>
-
-      {/* Report */}
-      <div className="rounded-lg border border-[--border] bg-[--panel] p-4">
-        <div className="flex items-center justify-between mb-3">
-          <div className="font-display text-sm font-semibold">Incident Report</div>
-          <button onClick={genReport} disabled={reportLoading}
-            className="btn-primary font-mono text-xs px-3 py-1.5 rounded-md font-semibold disabled:opacity-50">
-            {reportLoading ? "Generating…" : "Generate report"}
-          </button>
-        </div>
-        {report && (
-          <div className="text-sm space-y-3 text-[#C9CFDB]">
-            <div><div className="text-xs font-mono text-[--dim] mb-1">EXECUTIVE SUMMARY</div>{report.executive_summary}</div>
-            <div><div className="text-xs font-mono text-[--dim] mb-1">ROOT CAUSE</div>{report.root_cause}</div>
-            <div><div className="text-xs font-mono text-[--dim] mb-1">AFFECTED SYSTEMS</div>{(report.affected_systems || []).join(", ") || "—"}</div>
-            <div>
-              <div className="text-xs font-mono text-[--dim] mb-1">INDICATORS OF COMPROMISE</div>
-              <ul className="list-disc list-inside space-y-1">{(report.indicators_of_compromise || []).map((x, i) => <li key={i} className="font-mono text-xs">{x}</li>)}</ul>
-            </div>
-            <div>
-              <div className="text-xs font-mono text-[--dim] mb-1">RECOMMENDATIONS</div>
-              <ul className="list-disc list-inside space-y-1">{(report.recommendations || []).map((x, i) => <li key={i}>{x}</li>)}</ul>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Chat */}
-      <div className="rounded-lg border border-[--border] bg-[--panel] p-4">
-        <div className="font-display text-sm font-semibold mb-3">Ask the AI about this incident</div>
-        <div className="space-y-2 mb-3 max-h-64 overflow-y-auto">
-          {chatLog.map((m, i) => (
-            <div key={i} className={`text-sm rounded-md px-3 py-2 max-w-[85%] ${m.role === "user" ? "ml-auto bg-[#1A2030]" : "bg-[#161C29] border border-[--border]"}`}>
-              {m.content}
-            </div>
-          ))}
-          {chatBusy && <div className="text-xs text-[--dim] font-mono">Thinking…</div>}
-        </div>
-        <div className="flex gap-2">
-          <input value={chatInput} onChange={e => setChatInput(e.target.value)}
-            onKeyDown={e => e.key === "Enter" && sendChat()}
-            placeholder="e.g. Why is this incident Critical?"
-            className="flex-1 min-w-0 bg-[#0E1219] border border-[--border] rounded-md px-3 py-2 text-sm" />
-          <button onClick={sendChat} className="btn-primary font-mono text-xs px-4 py-2 rounded-md font-semibold">Send</button>
-        </div>
-      </div>
+      </aside>
     </div>
-  );
-}
+  </section>
 
-// ---------- IOC Analyzer ----------
-function IOCView() {
-  const [type, setType] = useState("ip");
-  const [value, setValue] = useState("");
-  const [result, setResult] = useState(null);
-  const [busy, setBusy] = useState(false);
-
-  const run = async () => {
-    if (!value.trim()) return;
-    setBusy(true); setResult(null);
-    const r = await fetch(`${API}/api/ioc/analyze`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ value, type }),
-    }).then(r => r.json());
-    setResult(r); setBusy(false);
-  };
-
-  const verdictColor = v => {
-    if (["Known Malicious", "Malicious", "High Risk"].includes(v)) return "var(--critical)";
-    if (["Suspicious"].includes(v)) return "var(--medium)";
-    if (["Internal"].includes(v)) return "var(--live)";
-    return "var(--low)";
-  };
-
-  const examples = { ip: "185.201.10.50", url: "https://secure-paypa1-login.com", hash: "44d88612fea8a8f36de82e1278abb02f" };
-
-  return (
-    <div className="p-4 sm:p-6 space-y-5 max-w-3xl">
+  <section class="console-wrap reveal" id="console" aria-labelledby="console-title">
+    <div class="console-intro">
       <div>
-        <h1 className="font-display text-2xl font-semibold">IOC / URL / Hash Analyzer</h1>
-        <p className="text-[--muted] text-sm mt-1">Check an IP address, URL, or file hash against threat intel and heuristics.</p>
-      </div>
-
-      <div className="rounded-lg border border-[--border] bg-[--panel] p-4 space-y-3">
-        <div className="flex gap-2">
-          {["ip", "url", "hash"].map(t => (
-            <button key={t} onClick={() => { setType(t); setResult(null); }}
-              className={`font-mono text-xs px-3 py-1.5 rounded-md border ${type === t ? "bg-[#1A2030] border-[--live] text-[--live]" : "border-[--border] text-[--muted]"}`}>
-              {t.toUpperCase()}
-            </button>
-          ))}
-        </div>
-        <div className="flex flex-col sm:flex-row gap-2">
-          <input value={value} onChange={e => setValue(e.target.value)} onKeyDown={e => e.key === "Enter" && run()}
-            placeholder={`e.g. ${examples[type]}`}
-            className="flex-1 min-w-0 bg-[#0E1219] border border-[--border] rounded-md px-3 py-2 text-sm font-mono" />
-          <button onClick={run} disabled={busy} className="btn-primary font-mono text-xs px-4 py-2 rounded-md font-semibold disabled:opacity-50">
-            {busy ? "Checking…" : "Analyze"}
-          </button>
-        </div>
-      </div>
-
-      {result && (
-        <div className="rounded-lg border border-[--border] bg-[--panel] p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="font-mono text-sm">{result.value}</span>
-            <span className="font-mono text-xs px-2 py-1 rounded border" style={{ color: verdictColor(result.verdict), borderColor: verdictColor(result.verdict) + "55" }}>
-              {result.verdict} · risk {result.risk_score}/100
-            </span>
-          </div>
-          <div>
-            <div className="text-xs font-mono text-[--dim] mb-1">REASONS</div>
-            <ul className="list-disc list-inside text-sm space-y-1 text-[#C9CFDB]">
-              {result.reasons.map((r, i) => <li key={i}>{r}</li>)}
-            </ul>
-          </div>
-          {Object.keys(result.details || {}).length > 0 && (
-            <div>
-              <div className="text-xs font-mono text-[--dim] mb-1">DETAILS</div>
-              <pre className="text-xs font-mono bg-[#0E1219] border border-[--border] rounded-md p-3 overflow-x-auto">{JSON.stringify(result.details, null, 2)}</pre>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ---------- Global chat ----------
-function ChatView() {
-  const [chatLog, setChatLog] = useState([]);
-  const [input, setInput] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  const send = async () => {
-    if (!input.trim()) return;
-    const message = input;
-    setChatLog(l => [...l, { role: "user", content: message }]);
-    setInput(""); setBusy(true);
-    const r = await fetch(`${API}/api/chat`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message }),
-    }).then(r => r.json());
-    setChatLog(l => [...l, { role: "assistant", content: r.reply }]);
-    setBusy(false);
-  };
-
-  return (
-    <div className="p-4 sm:p-6 max-w-3xl h-full flex flex-col">
-      <h1 className="font-display text-2xl font-semibold mb-1">AI Security Assistant</h1>
-      <p className="text-[--muted] text-sm mb-4">General questions — open a specific alert to ask about its timeline directly.</p>
-      <div className="flex-1 overflow-y-auto space-y-2 mb-3 border border-[--border] rounded-lg bg-[--panel] p-4">
-        {chatLog.length === 0 && <div className="text-sm text-[--muted]">Ask something like "What is MITRE T1003?" or "How do I triage a brute force alert?"</div>}
-        {chatLog.map((m, i) => (
-          <div key={i} className={`text-sm rounded-md px-3 py-2 max-w-[85%] ${m.role === "user" ? "ml-auto bg-[#1A2030]" : "bg-[#161C29] border border-[--border]"}`}>{m.content}</div>
-        ))}
-        {busy && <div className="text-xs text-[--dim] font-mono">Thinking…</div>}
-      </div>
-      <div className="flex gap-2">
-        <input value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => e.key === "Enter" && send()}
-          placeholder="Ask the AI assistant…" className="flex-1 min-w-0 bg-[#0E1219] border border-[--border] rounded-md px-3 py-2 text-sm" />
-        <button onClick={send} className="btn-primary font-mono text-xs px-4 py-2 rounded-md font-semibold">Send</button>
+        <h2 id="console-title">Console</h2>
+        <p>Your alerts, investigations and threat-intel checks in one place.</p>
       </div>
     </div>
-  );
-}
-
-// ---------- App shell ----------
-function App() {
-  const [tab, setTab] = useState("dashboard");
-  const [alerts, setAlerts] = useState([]);
-  const [summary, setSummary] = useState({});
-  const [openAlertId, setOpenAlertId] = useState(null);
-  const [health, setHealth] = useState(false);
-
-  const refresh = useCallback(async () => {
-    try {
-      const [a, s, h] = await Promise.all([
-        fetch(`${API}/api/alerts`).then(r => r.json()),
-        fetch(`${API}/api/alerts/summary`).then(r => r.json()),
-        fetch(`${API}/api/health`).then(r => r.ok),
-      ]);
-      setAlerts(a); setSummary(s); setHealth(true);
-    } catch (e) { setHealth(false); }
-  }, []);
-
-  useEffect(() => { refresh(); const t = setInterval(refresh, 15000); return () => clearInterval(t); }, [refresh]);
-
-  // Light scroll fade-in for the landing sections (CSS-only animation, no library)
-  useEffect(() => {
-    const els = document.querySelectorAll(".reveal");
-    if (!("IntersectionObserver" in window)) { els.forEach(e => e.classList.add("visible")); return; }
-    const io = new IntersectionObserver(entries => {
-      entries.forEach(en => { if (en.isIntersecting) { en.target.classList.add("visible"); io.unobserve(en.target); } });
-    }, { threshold: 0.12 });
-    els.forEach(e => io.observe(e));
-    return () => io.disconnect();
-  }, []);
-
-  const openAlert = (id) => { setOpenAlertId(id); setTab("investigate"); document.getElementById("dashboard")?.scrollIntoView({ behavior: "smooth" }); };
-
-  const nav = [
-    { id: "dashboard", label: "Dashboard", icon: "▦" },
-    { id: "alerts", label: "Alerts", icon: "▲" },
-    { id: "ioc", label: "IOC Analyzer", short: "IOC", icon: "◎" },
-    { id: "chat", label: "AI Chat", icon: "✎" },
-  ];
-
-  const features = [
-    ["Ingest logs", "Upload Sysmon or Windows Event Log files (JSONL) and run detection in seconds."],
-    ["Correlate & map", "Events are grouped by host into severity-ranked alerts, mapped to MITRE ATT&CK techniques."],
-    ["IOC Analyzer", "Check an IP, URL or file hash against local threat intel and heuristics, with a risk score."],
-    ["AI investigation", "Ask the AI assistant about any alert timeline — it explains what happened and why it matters."],
-    ["Incident reports", "Generate a structured report in one click: summary, root cause, IOCs and recommendations."],
-  ];
-
-  return (
-    <div className="min-h-screen flex flex-col">
-      {/* Sticky top bar — brand, section links, GitHub */}
-      <header className="sticky top-0 z-20 shrink-0 border-b border-[--border] bg-[#0C1017]/95 px-4 sm:px-6 py-3 flex items-center justify-between gap-4">
-        <a href="#top" className="flex items-center gap-3 min-w-0">
-          <span className="font-display font-bold text-[17px] tracking-tight shrink-0">Defynex</span>
-          <span className="hidden lg:inline text-sm text-[--muted] truncate">Every alert, explained — every incident, investigated.</span>
-        </a>
-        <nav className="hidden md:flex items-center gap-5 font-mono text-xs text-[--muted]">
-          <a href="#about" className="hover:text-white">About</a>
-          <a href="#features" className="hover:text-white">Features</a>
-          <a href="#how" className="hover:text-white">How it works</a>
-          <a href="#dashboard" className="hover:text-white">Dashboard</a>
-        </nav>
-        <div className="flex items-center gap-4 shrink-0">
-          <a href="https://github.com/Ajitha-2001/DEFYNEX" target="_blank" rel="noreferrer"
-            className="hidden sm:inline font-mono text-xs text-[--muted] hover:text-white">GitHub</a>
-        </div>
-      </header>
-
-      <main className="flex-1">
-        {/* 1 — Hero */}
-        <section id="top" className="hero-glow px-4 sm:px-6 pt-14 sm:pt-20 pb-12 sm:pb-16">
-          <div className="max-w-5xl mx-auto text-center">
-            <div className="font-mono text-xs text-[--live] tracking-widest">AI SECURITY ANALYST</div>
-            <h1 className="font-display font-bold text-5xl sm:text-6xl md:text-7xl tracking-tight mt-4">Defynex</h1>
-            <p className="font-display text-xl sm:text-2xl md:text-3xl mt-4 leading-snug">Every alert, explained —<br className="sm:hidden" /> every incident, investigated.</p>
-            <p className="text-[--muted] text-base sm:text-lg leading-relaxed max-w-2xl mx-auto mt-5">
-              Defynex is an AI Security Analyst. It ingests Windows Event Log and Sysmon
-              telemetry, correlates the events into severity-ranked alerts, maps detections
-              to MITRE ATT&amp;CK, analyses indicators of compromise, and generates
-              AI investigation summaries and incident reports — so a junior analyst can
-              see what happened, why it matters, and what to do next.
-            </p>
-            <div className="flex flex-col sm:flex-row gap-3 justify-center mt-8">
-              <a href="#dashboard" className="btn-primary font-mono text-sm px-6 py-3 rounded-md font-semibold flex items-center justify-center">Open Dashboard ↓</a>
-              <a href="https://github.com/Ajitha-2001/DEFYNEX" target="_blank" rel="noreferrer"
-                className="btn-ghost font-mono text-sm px-6 py-3 rounded-md font-semibold flex items-center justify-center">View on GitHub ↗</a>
-            </div>
-            <div className="flex flex-wrap justify-center gap-x-6 gap-y-2 mt-8 font-mono text-xs text-[--dim]">
-              <span>✓ No signup</span><span>✓ MITRE ATT&amp;CK mapped</span><span>✓ Try it with sample logs</span>
-            </div>
-          </div>
-        </section>
-
-        {/* 2 — About */}
-        <section id="about" className="reveal scroll-mt-24 px-4 sm:px-6 py-12 sm:py-16">
-          <div className="max-w-5xl mx-auto">
-            <div className="font-mono text-xs text-[--live] tracking-widest">ABOUT</div>
-            <h2 className="font-display text-2xl sm:text-3xl font-semibold mt-2">What is Defynex?</h2>
-            <p className="text-[--muted] leading-relaxed mt-4 max-w-3xl">
-              Defynex is a personal cyber portfolio project by Ajitha Kularathne — a working
-              AI Security Copilot, not a mockup. You upload real log files, the backend
-              runs detection rules over them, and the AI explains the result in plain
-              language. Every alert links back to its full timeline and its MITRE
-              techniques, so you can check the AI&rsquo;s work instead of taking it on trust.
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-6">
-              {[
-                ["Built for junior analysts", "Plain-language explanations, with the technical detail one click away."],
-                ["Real telemetry, real rules", "Detection runs on the logs you upload — no fake live feed."],
-                ["AI that shows its work", "Summaries and reports cite the timeline events and MITRE IDs behind them."],
-              ].map(([h, d]) => (
-                <div key={h} className="card-hover rounded-lg border border-[--border] bg-[--panel] p-4">
-                  <div className="font-display text-sm font-semibold">{h}</div>
-                  <div className="text-sm text-[--muted] mt-1 leading-relaxed">{d}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* 3 — Features */}
-        <section id="features" className="reveal scroll-mt-24 px-4 sm:px-6 py-12 sm:py-16 border-t border-[--border]">
-          <div className="max-w-5xl mx-auto">
-            <div className="font-mono text-xs text-[--live] tracking-widest">FEATURES</div>
-            <h2 className="font-display text-2xl sm:text-3xl font-semibold mt-2">Everything you need to investigate an alert</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-6">
-              {features.map(([h, d]) => (
-                <div key={h} className="card-hover rounded-lg border border-[--border] bg-[--panel] p-4">
-                  <div className="font-display text-sm font-semibold">{h}</div>
-                  <div className="text-sm text-[--muted] mt-1 leading-relaxed">{d}</div>
-                </div>
-              ))}
-              <div className="rounded-lg border border-[--border] bg-[--panel] p-4 flex flex-col justify-between gap-3">
-                <div>
-                  <div className="font-display text-sm font-semibold">Try it now</div>
-                  <div className="text-sm text-[--muted] mt-1 leading-relaxed">Scroll to the dashboard below, upload the sample log, and watch an alert appear.</div>
-                </div>
-                <a href="#dashboard" className="btn-primary font-mono text-xs px-4 py-2 rounded-md font-semibold text-center">Open Dashboard ↓</a>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* 4 — How it works */}
-        <section id="how" className="reveal scroll-mt-24 px-4 sm:px-6 py-12 sm:py-16 border-t border-[--border]">
-          <div className="max-w-5xl mx-auto">
-            <div className="font-mono text-xs text-[--live] tracking-widest">HOW IT WORKS</div>
-            <h2 className="font-display text-2xl sm:text-3xl font-semibold mt-2">Three steps, from log file to report</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-6">
-              {[
-                ["01", "Ingest logs", "Upload Sysmon / Windows Event Log (JSONL)"],
-                ["02", "Correlate & map", "Severity-ranked alerts, mapped to MITRE ATT&CK"],
-                ["03", "Investigate & report", "Ask the AI assistant, export a report in one click"],
-              ].map(([n, h, d]) => (
-                <div key={n} className="card-hover rounded-lg border border-[--border] bg-[--panel] p-4">
-                  <div className="font-mono text-[11px] text-[--live]">{n}</div>
-                  <div className="font-display text-sm font-semibold mt-1">{h}</div>
-                  <div className="text-xs text-[--muted] mt-0.5">{d}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* 5 — Live dashboard app */}
-        <section id="dashboard" className="reveal scroll-mt-24 px-4 sm:px-6 py-12 sm:py-16 border-t border-[--border]">
-          <div className="max-w-6xl mx-auto">
-            <div className="font-mono text-xs text-[--live] tracking-widest">LIVE DASHBOARD</div>
-            <h2 className="font-display text-2xl sm:text-3xl font-semibold mt-2">Try Defynex live</h2>
-            <p className="text-[--muted] text-sm mt-2">This is the real app, running against the live API — not a screenshot. Upload a log file in the Alerts tab to create an alert.</p>
-            <div className="rounded-xl border border-[--border] overflow-hidden mt-6 h-[85vh] md:h-[80vh] flex flex-col bg-[#0C1017]">
-              <div className="flex-1 flex flex-col md:flex-row min-h-0">
-                <div className="w-full md:w-56 border-b md:border-b-0 md:border-r border-[--border] flex md:flex-col shrink-0 bg-[#0C1017]">
-                  <div className="hidden md:flex h-14 items-center px-4 border-b border-[--border]">
-                    <span className="font-display font-bold text-[15px] tracking-tight">Defynex AI</span>
-                  </div>
-                  <div className="p-2 md:p-3 flex md:flex-col gap-1 md:space-y-1 flex-1">
-                    {nav.map(n => <NavItem key={n.id} {...n} active={tab === n.id || (n.id === "alerts" && tab === "investigate")} onClick={setTab} />)}
-                  </div>
-                  <div className="hidden md:block p-3 border-t border-[--border] text-[10px] font-mono text-[--dim] leading-relaxed">
-                    Defynex v1.0<br />defynexai.cv
-                  </div>
-                </div>
-                <div className="flex-1 flex flex-col min-w-0 min-h-0">
-                  <div className="hidden md:flex h-14 border-b border-[--border] items-center justify-end px-4 sm:px-6 shrink-0">
-                    <div className="font-mono text-xs text-[--muted]">{new Date().toLocaleString()}</div>
-                  </div>
-                  <div key={tab} className="flex-1 overflow-y-auto fade-in min-h-0">
-                    {tab === "dashboard" && <Dashboard alerts={alerts} summary={summary} onOpenAlert={openAlert} onNavigate={setTab} />}
-                    {tab === "alerts" && <AlertsView alerts={alerts} onOpenAlert={openAlert} refresh={refresh} />}
-                    {tab === "investigate" && openAlertId && <InvestigateView alertId={openAlertId} onBack={() => setTab("alerts")} refreshAlerts={refresh} />}
-                    {tab === "ioc" && <IOCView />}
-                    {tab === "chat" && <ChatView />}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-      </main>
-
-      <footer className="border-t border-[--border] px-4 sm:px-6 py-6 text-center">
-        <div className="text-sm text-[--muted]">© 2026 Defynex · Built by Ajitha Kularathne · defynexai.cv</div>
-      </footer>
+    <div class="console">
+      <nav class="rail" aria-label="Console">
+        <button class="rail-btn" data-view="overview" type="button"><svg aria-hidden="true"><use href="#i-grid"/></svg><span>Overview</span></button>
+        <button class="rail-btn" data-view="alerts" type="button"><svg aria-hidden="true"><use href="#i-alert"/></svg><span>Alerts</span><span class="count" id="open-count" hidden></span></button>
+        <button class="rail-btn" data-view="ioc" type="button"><svg aria-hidden="true"><use href="#i-target"/></svg><span><span class="label-long">IOC </span>Analyzer</span></button>
+        <button class="rail-btn" data-view="chat" type="button"><svg aria-hidden="true"><use href="#i-chat"/></svg><span><span class="label-long">AI </span>Assistant</span></button>
+        <div class="rail-foot" id="rail-foot">Not signed in</div>
+      </nav>
+      <div class="stage" id="stage" tabindex="-1" aria-live="polite"></div>
     </div>
-  );
-}
+  </section>
+</main>
 
-ReactDOM.createRoot(document.getElementById("root")).render(<App />);
-</script>
+<footer class="foot">
+  <span>© <span id="year">2026</span> Defynex · AI security analyst</span>
+  <span>Built by Ajitha Kularathne · <a href="https://github.com/Ajitha-2001/DEFYNEX" rel="noopener noreferrer" target="_blank">Source on GitHub</a></span>
+</footer>
+
+<dialog id="login-dlg" aria-labelledby="login-title">
+  <form class="dlg" id="login-form" method="dialog" novalidate>
+    <h3 id="login-title">Sign in</h3>
+    <p>Use the analyst account configured on your Defynex server.</p>
+    <div class="field"><label for="login-user">Username</label><input id="login-user" name="username" autocomplete="username" required maxlength="120"></div>
+    <div class="field"><label for="login-pass">Password</label><input id="login-pass" name="password" type="password" autocomplete="current-password" required maxlength="256"></div>
+    <p class="form-error" id="login-err" role="alert"></p>
+    <div class="dlg-actions">
+      <button class="btn btn-quiet" type="button" id="login-cancel">Cancel</button>
+      <button class="btn btn-signal" type="submit" id="login-submit">Sign in</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toasts" id="toasts" aria-live="assertive"></div>
 </body>
 </html>

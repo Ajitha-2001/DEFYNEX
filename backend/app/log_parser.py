@@ -1,10 +1,42 @@
 
 import json
-from datetime import datetime
-from typing import List, Dict
+from datetime import datetime, timezone
+from typing import Any, List, Dict
 from sqlalchemy.orm import Session
 
 from . import models, mitre
+
+
+def _s(value: Any, limit: int, default: str = "") -> str:
+    """Coerce an untrusted log field to a bounded, printable string."""
+    if value is None:
+        return default
+    if not isinstance(value, str):
+        value = str(value) if isinstance(value, (int, float, bool)) else json.dumps(value)[:limit]
+    value = "".join(ch for ch in value if ch.isprintable() or ch in "\t")
+    return value[:limit] or default
+
+
+def _clean(raw: Dict) -> Dict:
+    return {
+        "timestamp": _s(raw.get("timestamp"), 40),
+        "host": _s(raw.get("host"), 255, "UNKNOWN-HOST"),
+        "user": _s(raw.get("user"), 255) or None,
+        "source": _s(raw.get("source"), 120, "Sysmon/Windows Event Log"),
+        "event_id": _s(raw.get("event_id"), 16),
+        "message": _s(raw.get("message"), 4000),
+        "preceded_by_failures": bool(raw.get("preceded_by_failures")),
+    }
+
+
+def _parse_ts(ts: str) -> datetime:
+    try:
+        dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        if dt.tzinfo:
+            dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
+        return dt
+    except Exception:
+        return models.utcnow()
 
 # Windows Event IDs / Sysmon Event IDs covered by the detection rule set.
 SUSPICIOUS_LOGON_FAILURE = "4625"
@@ -36,12 +68,14 @@ def _classify(raw: Dict) -> str:
         return "successful_logon_after_failures"
     if event_id == SYSMON_PROCESS_CREATE and "powershell" in msg and ("-enc" in msg or "encodedcommand" in msg):
         return "powershell_encoded"
-    if event_id == SYSMON_PROCESS_CREATE and "powershell" in msg:
-        return "powershell"
+    # Specific behaviours first, generic PowerShell last, so e.g. a
+    # PowerShell line that runs certutil is still tagged as a download.
     if event_id == SYSMON_PROCESS_CREATE and ("mimikatz" in msg or "lsass" in msg):
         return "credential_dump"
     if event_id == SYSMON_PROCESS_CREATE and "certutil" in msg and "http" in msg:
         return "file_download"
+    if event_id == SYSMON_PROCESS_CREATE and "powershell" in msg:
+        return "powershell"
     if event_id == SYSMON_REGISTRY_SET and ("run" in msg or "autostart" in msg):
         return "autorun_created"
     if event_id == SYSMON_REGISTRY_SET:
@@ -50,7 +84,7 @@ def _classify(raw: Dict) -> str:
         return "outbound_connection"
     if "defender" in msg and ("disabled" in msg or "stopped" in msg):
         return "defender_disabled"
-    if "ransom" in msg or "encrypted" in msg and "files" in msg:
+    if "ransom" in msg or ("encrypted" in msg and "files" in msg):
         return "ransomware_activity"
     if "phishing" in msg or ("attachment" in msg and "invoice" in msg):
         return "phishing_email"
@@ -62,6 +96,7 @@ SEVERITY_BY_EVENT_TYPE = {
     "ransomware_activity": "Critical",
     "defender_disabled": "Critical",
     "powershell_encoded": "Medium",
+    "file_download": "Medium",
     "successful_logon_after_failures": "Medium",
     "outbound_connection": "Medium",
     "autorun_created": "Medium",
@@ -77,6 +112,7 @@ TITLE_BY_EVENT_TYPE = {
     "ransomware_activity": "Ransomware Activity Detected",
     "defender_disabled": "Security Controls Disabled",
     "powershell_encoded": "Suspicious Encoded PowerShell Execution",
+    "file_download": "Payload Download via LOLBin",
     "successful_logon_after_failures": "Successful Logon After Repeated Failures",
     "outbound_connection": "Suspicious Outbound Connection",
     "autorun_created": "Persistence via Autostart Registry Key",
@@ -94,8 +130,8 @@ def ingest_and_detect(db: Session, raw_events: List[Dict]) -> List[models.Alert]
     timeline. Returns the alerts created.
     """
     by_host: Dict[str, List[Dict]] = {}
-    for raw in raw_events:
-        host = raw.get("host", "UNKNOWN-HOST")
+    for raw in (_clean(r) for r in raw_events):
+        host = raw["host"]
         by_host.setdefault(host, []).append(raw)
 
     created_alerts = []
@@ -123,7 +159,7 @@ def ingest_and_detect(db: Session, raw_events: List[Dict]) -> List[models.Alert]
 
         first_row = rows[0]
         alert = models.Alert(
-            title=f"{title} — {host}",
+            title=f"{title} — {host}"[:300],
             severity=top_severity,
             status="Open",
             source=first_row.get("source", "Sysmon/Windows Event Log"),
@@ -136,14 +172,9 @@ def ingest_and_detect(db: Session, raw_events: List[Dict]) -> List[models.Alert]
         db.flush()  # get alert.id
 
         for etype, raw in classified:
-            ts = raw.get("timestamp")
-            try:
-                ts_parsed = datetime.fromisoformat(ts.replace("Z", "+00:00")) if ts else datetime.utcnow()
-            except Exception:
-                ts_parsed = datetime.utcnow()
             db.add(models.Event(
                 alert_id=alert.id,
-                timestamp=ts_parsed,
+                timestamp=_parse_ts(raw["timestamp"]),
                 event_type=etype,
                 detail=raw.get("message", ""),
                 host=host,

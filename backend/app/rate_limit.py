@@ -1,65 +1,84 @@
-"""Simple in-memory per-IP rate limiting for Defynex.
+"""In-memory sliding-window rate limiting, keyed by client IP.
 
-No new dependencies: a sliding-window counter kept in memory, keyed by
-client IP (X-Forwarded-For first hop when behind Railway's proxy).
+Security fix: the previous version trusted the *first* X-Forwarded-For hop,
+which the client fully controls — sending a random XFF value on each
+request bypassed every limit. Now X-Forwarded-For is ignored unless
+DEFYNEX_TRUSTED_PROXY_HOPS says how many proxies sit in front of the API,
+and then the address appended by the outermost trusted proxy is used.
 
-Applied only to endpoints that cost money or write data:
-- AI endpoints (chat, investigate, report) share one budget, because they
-  all call Coarena / Groq and draw on the same $5/day free allowance.
-- Log ingestion is limited separately, because it writes alerts to the DB.
+Memory is bounded: stale keys are swept periodically and the table is
+capped, so a flood of spoofed source addresses cannot exhaust RAM.
 
-Limits are generous for a portfolio demo (20 AI calls per IP per hour)
-but stop one visitor spamming the chat and burning the daily allowance.
-The limit can be raised with DEFYNEX_AI_RATE_LIMIT_PER_HOUR.
-Counters reset when the backend restarts; that is fine for this purpose.
+Counters live in one process. Run a single worker, or move this to Redis
+if you scale out horizontally.
 """
 
-import os
+import threading
 import time
 from collections import deque
 
 from fastapi import HTTPException, Request
 
-AI_LIMIT_PER_HOUR = int(os.getenv("DEFYNEX_AI_RATE_LIMIT_PER_HOUR", "20"))
-INGEST_LIMIT_PER_HOUR = int(os.getenv("DEFYNEX_INGEST_RATE_LIMIT_PER_HOUR", "10"))
-WINDOW_SECONDS = 3600
+from . import config
 
-# key -> deque of request timestamps (seconds since epoch)
 _calls: dict[str, deque] = {}
+_lock = threading.Lock()
+_MAX_KEYS = 50_000
+_last_sweep = 0.0
 
 
-def _client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
+def client_ip(request: Request) -> str:
+    hops = config.TRUSTED_PROXY_HOPS
+    if hops > 0:
+        forwarded = request.headers.get("x-forwarded-for", "")
+        parts = [p.strip() for p in forwarded.split(",") if p.strip()]
+        if len(parts) >= hops:
+            return parts[-hops][:64]
     if request.client:
         return request.client.host
     return "unknown"
 
 
-def _check(key: str, limit: int) -> None:
+def _sweep(now: float, window: int) -> None:
+    global _last_sweep
+    if now - _last_sweep < 60 and len(_calls) < _MAX_KEYS:
+        return
+    _last_sweep = now
+    for key in [k for k, v in _calls.items() if not v or v[-1] <= now - window]:
+        _calls.pop(key, None)
+    if len(_calls) >= _MAX_KEYS:  # still too many: drop the oldest half
+        for key in sorted(_calls, key=lambda k: _calls[k][-1])[: _MAX_KEYS // 2]:
+            _calls.pop(key, None)
+
+
+def check(key: str, limit: int, window: int = 3600) -> None:
     now = time.time()
-    history = _calls.setdefault(key, deque())
-    while history and history[0] <= now - WINDOW_SECONDS:
-        history.popleft()
-    if len(history) >= limit:
-        retry_after = int(WINDOW_SECONDS - (now - history[0])) + 1
-        raise HTTPException(
-            status_code=429,
-            detail=(
-                f"Rate limit reached ({limit} requests per hour). "
-                "Please wait a little while and try again."
-            ),
-            headers={"Retry-After": str(retry_after)},
-        )
-    history.append(now)
+    with _lock:
+        _sweep(now, 3600)
+        history = _calls.setdefault(key, deque())
+        while history and history[0] <= now - window:
+            history.popleft()
+        if len(history) >= limit:
+            retry_after = int(window - (now - history[0])) + 1
+            raise HTTPException(
+                status_code=429,
+                detail="Too many requests. Please wait a moment and try again.",
+                headers={"Retry-After": str(retry_after)},
+            )
+        history.append(now)
 
 
 def limit_ai(request: Request) -> None:
-    """Shared budget for every endpoint that calls the AI model."""
-    _check(f"ai:{_client_ip(request)}", AI_LIMIT_PER_HOUR)
+    check(f"ai:{client_ip(request)}", config.AI_LIMIT_PER_HOUR)
 
 
 def limit_ingest(request: Request) -> None:
-    """Budget for log-file uploads, which create alerts in the database."""
-    _check(f"ingest:{_client_ip(request)}", INGEST_LIMIT_PER_HOUR)
+    check(f"ingest:{client_ip(request)}", config.INGEST_LIMIT_PER_HOUR)
+
+
+def limit_ioc(request: Request) -> None:
+    check(f"ioc:{client_ip(request)}", config.IOC_LIMIT_PER_HOUR)
+
+
+def limit_login(request: Request) -> None:
+    check(f"login:{client_ip(request)}", config.LOGIN_LIMIT_PER_15_MIN, window=900)

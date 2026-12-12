@@ -1,13 +1,16 @@
-import os
 from datetime import datetime
-from typing import Optional, List
-from pydantic import BaseModel, Field
+from typing import Optional, List, Literal
 
-MAX_CHAT_CHARS = int(os.getenv("DEFYNEX_MAX_CHAT_CHARS", "2000"))
-MAX_IOC_CHARS = int(os.getenv("DEFYNEX_MAX_IOC_CHARS", "200"))
+from pydantic import BaseModel, ConfigDict, Field
+
+from . import config
+
+Severity = Literal["Critical", "Medium", "Low"]
+Status = Literal["Open", "Investigating", "Closed"]
 
 
 class EventOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
     id: int
     timestamp: datetime
     event_type: str
@@ -15,11 +18,9 @@ class EventOut(BaseModel):
     host: Optional[str] = None
     user: Optional[str] = None
 
-    class Config:
-        from_attributes = True
-
 
 class AlertOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
     id: int
     title: str
     severity: str
@@ -31,9 +32,6 @@ class AlertOut(BaseModel):
     mitre_techniques: Optional[str] = None
     created_at: datetime
 
-    class Config:
-        from_attributes = True
-
 
 class AlertDetailOut(AlertOut):
     events: List[EventOut] = []
@@ -42,25 +40,27 @@ class AlertDetailOut(AlertOut):
 class InvestigateOut(BaseModel):
     alert_id: int
     summary: str
+    ai_generated: bool
     timeline: List[EventOut]
     mitre: List[dict]
     recommendations: List[str]
 
 
 class ChatIn(BaseModel):
-    alert_id: Optional[int] = None
-    # Capped so one request cannot push an unbounded prompt (and cost)
-    # through to the AI provider.
-    message: str = Field(..., min_length=1, max_length=MAX_CHAT_CHARS)
+    model_config = ConfigDict(extra="forbid")
+    alert_id: Optional[int] = Field(default=None, ge=1)
+    message: str = Field(..., min_length=1, max_length=config.MAX_CHAT_CHARS)
 
 
 class ChatOut(BaseModel):
     reply: str
+    ai_generated: bool
 
 
 class IOCQuery(BaseModel):
-    value: str = Field(..., min_length=1, max_length=MAX_IOC_CHARS)
-    type: str = Field(..., min_length=1, max_length=10)  # "ip" | "url" | "hash"
+    model_config = ConfigDict(extra="forbid")
+    value: str = Field(..., min_length=1, max_length=config.MAX_IOC_CHARS)
+    type: Literal["ip", "url", "hash"]
 
 
 class IOCResult(BaseModel):
@@ -73,4 +73,19 @@ class IOCResult(BaseModel):
 
 
 class AlertStatusUpdate(BaseModel):
-    status: str = Field(..., min_length=1, max_length=20)
+    model_config = ConfigDict(extra="forbid")
+    status: Status
+
+
+class LoginIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    username: str = Field(..., min_length=1, max_length=120)
+    password: str = Field(..., min_length=1, max_length=256)
+
+
+class SessionOut(BaseModel):
+    authenticated: bool
+    username: Optional[str] = None
+    csrf_token: Optional[str] = None
+    expires_at: Optional[datetime] = None
+    public_read: bool

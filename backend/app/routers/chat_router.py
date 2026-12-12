@@ -1,50 +1,47 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from .. import models, schemas, mitre, ai_assistant
+from .. import ai_assistant, auth, mitre, models, schemas
 from ..database import get_db
 from ..rate_limit import limit_ai
+from .alerts import _get_alert
 
 router = APIRouter(prefix="/api", tags=["chat", "reports"])
 
 
-@router.post("/chat", response_model=schemas.ChatOut, dependencies=[Depends(limit_ai)])
+@router.post("/chat", response_model=schemas.ChatOut, dependencies=[Depends(auth.require_user), Depends(limit_ai)])
 def chat(body: schemas.ChatIn, db: Session = Depends(get_db)):
-    alert = None
-    events = []
-    mitre_info = []
+    alert, events, mitre_info = None, [], []
     if body.alert_id:
-        alert = db.query(models.Alert).get(body.alert_id)
-        if alert:
-            events = sorted(alert.events, key=lambda e: e.timestamp)
-            technique_ids = alert.mitre_techniques.split(",") if alert.mitre_techniques else []
-            mitre_info = mitre.enrich(technique_ids)
+        alert = _get_alert(db, body.alert_id)
+        events = sorted(alert.events, key=lambda e: e.timestamp)
+        mitre_info = mitre.enrich([t for t in (alert.mitre_techniques or "").split(",") if t])
 
+    reply, ai_generated = ai_assistant.chat(body.message, alert, events, mitre_info)
     db.add(models.ChatMessage(alert_id=body.alert_id, role="user", content=body.message))
-    reply = ai_assistant.chat(body.message, alert, events, mitre_info)
     db.add(models.ChatMessage(alert_id=body.alert_id, role="assistant", content=reply))
     db.commit()
+    return schemas.ChatOut(reply=reply, ai_generated=ai_generated)
 
-    return schemas.ChatOut(reply=reply)
 
-
-@router.post("/alerts/{alert_id}/report", dependencies=[Depends(limit_ai)])
+@router.post("/alerts/{alert_id}/report", dependencies=[Depends(auth.require_user), Depends(limit_ai)])
 def generate_report(alert_id: int, db: Session = Depends(get_db)):
-    alert = db.query(models.Alert).get(alert_id)
-    if not alert:
-        raise HTTPException(404, "Alert not found")
-
+    alert = _get_alert(db, alert_id)
     events = sorted(alert.events, key=lambda e: e.timestamp)
-    technique_ids = alert.mitre_techniques.split(",") if alert.mitre_techniques else []
-    mitre_info = mitre.enrich(technique_ids)
+    mitre_info = mitre.enrich([t for t in (alert.mitre_techniques or "").split(",") if t])
 
     report = ai_assistant.generate_report(alert, events, mitre_info)
-    report["alert_title"] = alert.title
-    report["severity"] = alert.severity
-    report["host"] = alert.host
-    report["mitre_techniques"] = mitre_info
-    report["timeline"] = [
-        {"timestamp": e.timestamp.isoformat(), "event_type": e.event_type, "detail": e.detail}
-        for e in events
-    ]
+    report.update({
+        "alert_id": alert.id,
+        "alert_title": alert.title,
+        "severity": alert.severity,
+        "status": alert.status,
+        "host": alert.host,
+        "user": alert.user,
+        "mitre_techniques": mitre_info,
+        "timeline": [
+            {"timestamp": e.timestamp.isoformat(), "event_type": e.event_type, "detail": e.detail}
+            for e in events
+        ],
+    })
     return report
