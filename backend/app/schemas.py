@@ -95,3 +95,4 @@ class SessionOut(BaseModel):
     csrf_token: Optional[str] = None
     expires_at: Optional[datetime] = None
     public_read: bool
+    allow_register: bool = False

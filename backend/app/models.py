@@ -27,6 +27,9 @@ class Alert(Base):
     # Cached AI investigation summary, so re-opening an alert does not
     # spend AI quota every time.
     ai_summary = Column(Text, nullable=True)
+    # Username of the analyst who uploaded the logs. NULL = shared/demo data
+    # (visible to everyone allowed to read, and to the admin).
+    owner = Column(String(120), nullable=True, index=True)
     created_at = Column(DateTime, default=utcnow, index=True)
     updated_at = Column(DateTime, default=utcnow, onupdate=utcnow)
 
@@ -53,6 +56,7 @@ class ChatMessage(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     alert_id = Column(Integer, ForeignKey("alerts.id"), nullable=True)
+    owner = Column(String(120), nullable=True, index=True)
     role = Column(String(16), nullable=False)
     content = Column(Text, nullable=False)
     created_at = Column(DateTime, default=utcnow)

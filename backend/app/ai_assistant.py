@@ -27,7 +27,13 @@ COARENA_API_URL = "https://coarena.ai/api/v1/chat/completions"
 
 def _provider():
     if COARENA_API_KEY:
-        return COARENA_API_KEY, COARENA_API_URL, os.getenv("DEFYNEX_MODEL", "claude-fable-5")
+        model = os.getenv("DEFYNEX_MODEL", "").strip()
+        if not model:
+            # No guessed default: an invalid model ID would fail every call and
+            # silently fall back to rule-based output.
+            log.warning("COARENA_API_KEY is set but DEFYNEX_MODEL is not; AI disabled until it is set.")
+            return None, None, None
+        return COARENA_API_KEY, COARENA_API_URL, model
     if GROQ_API_KEY:
         return GROQ_API_KEY, GROQ_API_URL, os.getenv("DEFYNEX_MODEL", "llama-3.3-70b-versatile")
     return None, None, None

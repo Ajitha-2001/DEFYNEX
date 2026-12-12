@@ -35,3 +35,14 @@ Frontend (`frontend/_headers` for Netlify, `frontend/nginx.conf` for Docker): HS
 - Rate limits are per process. Run one worker, or move counters to Redis before scaling out.
 - There is one analyst account. Multi-user roles, MFA and audit logging are the next steps for a team deployment.
 - Coarena stores prompts and responses; do not send regulated data through a free AI tier.
+
+## Follow-up hardening
+
+| Area | Change |
+|---|---|
+| Registration | `DEFYNEX_ALLOW_REGISTER` now defaults to `false`; sign-up has its own limit (5 accounts/IP/day). The UI hides "Create an account" when closed. |
+| Data isolation | Alerts and chat messages carry an `owner`. Members only read and change their own; other users' alerts return 404. The admin sees all; ownerless (demo/legacy) alerts are visible to the admin and, with `PUBLIC_READ`, to anonymous readers. |
+| Rate limits | AI, ingest and IOC limits apply per IP **and** per signed-in user; logins are also limited per username. |
+| Origins | Default CORS origins match `.env.example`; the unused `ajitha0x.cv` entries were removed. |
+| Dependencies | Upgraded to current releases (clears all `pip-audit` findings); CI runs tests and `pip-audit`. |
+| AI provider | No guessed default model for Coarena; set `DEFYNEX_MODEL` explicitly. |

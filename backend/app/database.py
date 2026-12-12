@@ -40,6 +40,10 @@ _ADDED_COLUMNS = {
     "alerts": {
         "ai_summary": "TEXT",
         "updated_at": "DATETIME",
+        "owner": "VARCHAR(120)",
+    },
+    "chat_messages": {
+        "owner": "VARCHAR(120)",
     },
 }
 

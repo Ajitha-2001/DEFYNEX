@@ -178,6 +178,22 @@ def require_reader(request: Request, db: Session = Depends(get_db)) -> Optional[
     return require_user(request, db)
 
 
+def is_admin(sess: Optional[models.UserSession]) -> bool:
+    return bool(sess) and sess.username.lower() == config.ADMIN_USERNAME.lower()
+
+
+def scope_alerts(query, sess: Optional[models.UserSession]):
+    """Restrict an Alert query to what this session may see.
+
+    admin -> everything; member -> own uploads; anonymous (public read) ->
+    only shared/demo alerts that have no owner."""
+    if is_admin(sess):
+        return query
+    if sess is None:
+        return query.filter(models.Alert.owner.is_(None))
+    return query.filter(models.Alert.owner == sess.username.lower())
+
+
 def _cli() -> None:
     if len(sys.argv) >= 2 and sys.argv[1] == "hash-password":
         pw = getpass.getpass("New admin password: ")

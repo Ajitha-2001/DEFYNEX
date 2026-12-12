@@ -8,7 +8,7 @@ Live site: https://defynexai.cv · API: https://api.defynexai.cv · Repository: 
 
 - **Redesigned, animated frontend.** An animated attack-chain hero, a sidebar console with an animated severity donut, staggered timelines, typed AI summaries, a risk gauge for IOCs, drag-and-drop uploads, toasts and skeleton loading. Works on phones; respects `prefers-reduced-motion`.
 - **No build step and no third-party JavaScript.** Plain HTML, CSS and JS (`frontend/assets`). React, Babel and the Tailwind runtime CDN are gone, so the CSP can block all inline and eval'd script.
-- **Real access control.** Analyst sign-in, server-side sessions, CSRF protection. See [SECURITY.md](SECURITY.md) for the full review.
+- **Real access control.** Analyst sign-in, server-side sessions, CSRF protection. Self-registration is closed by default (`DEFYNEX_ALLOW_REGISTER=true` to open it) and members only see alerts they uploaded; the admin sees everything. Rate limits apply per IP and per user. See [SECURITY.md](SECURITY.md) for the full review.
 - **Better analysis.** Search and filters, cached AI summaries, Markdown report download, IPv6 and stronger URL heuristics, JSON-array uploads.
 
 ## Project structure

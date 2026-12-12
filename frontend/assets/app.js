@@ -132,7 +132,7 @@
 
   // ---------------------------------------------------------------- state
   const state = {
-    session: { authenticated: false, public_read: false, csrf_token: null, username: null },
+    session: { authenticated: false, public_read: false, allow_register: false, csrf_token: null, username: null },
     view: "overview",
     alertId: null,
     alerts: [],
@@ -158,7 +158,7 @@
   function setSession(s) {
     const was = state.session.authenticated;
     state.session = {
-      authenticated: !!s.authenticated, public_read: !!s.public_read,
+      authenticated: !!s.authenticated, public_read: !!s.public_read, allow_register: !!s.allow_register,
       csrf_token: s.csrf_token || null, username: s.username || null,
     };
     const btn = $("#auth-btn");
@@ -201,12 +201,13 @@
     const reg = mode === "register";
     $("#login-title").textContent = reg ? "Create an account" : "Sign in";
     $("#login-sub").textContent = reg
-      ? "Pick a username and a password (at least 12 characters). Anyone can register."
+      ? "Pick a username and a password (at least 12 characters)."
       : "Sign in to your Defynex account.";
     $("#login-pass2-field").hidden = !reg;
     $("#login-submit").textContent = reg ? "Create account" : "Sign in";
     $("#login-switch").textContent = reg ? "Back to sign in" : "Create an account";
     $("#login-err").textContent = "";
+    $("#login-switch").parentElement.hidden = !state.session.allow_register;
   }
   $("#login-switch").addEventListener("click", () => setAuthMode(authMode === "register" ? "login" : "register"));
   function openLogin() {
