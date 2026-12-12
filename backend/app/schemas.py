@@ -77,10 +77,16 @@ class AlertStatusUpdate(BaseModel):
     status: Status
 
 
-class RegisterIn(BaseModel):
-    model_config = ConfigDict(extra="forbid", populate_by_name=True)
-    username: str = Field(..., min_length=3, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")
-    pw: str = Field(..., min_length=12, max_length=256, alias="password")
+class RegisterStartIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: str = Field(..., min_length=5, max_length=254)
+    password: str = Field(..., min_length=10, max_length=256)
+
+
+class RegisterVerifyIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: str = Field(..., min_length=5, max_length=254)
+    code: str = Field(..., min_length=6, max_length=6, pattern=r"^[0-9]{6}$")
 
 
 class LoginIn(BaseModel):
@@ -96,3 +102,5 @@ class SessionOut(BaseModel):
     expires_at: Optional[datetime] = None
     public_read: bool
     allow_register: bool = False
+    google_enabled: bool = False
+    role: Optional[str] = None   # "analyst" (full console) or "member" (AI chat only)

@@ -435,3 +435,7 @@ dialog[open] { animation: pop .35s var(--ease); }
 /* Sign in / Create account switch in the login dialog */
 .dlg-switch { margin: 4px 0 0; }
 .linklike { background: none; border: 0; padding: 0; color: var(--accent, #6ea8fe); font: inherit; cursor: pointer; text-decoration: underline; }
+
+.btn-google { width: 100%; justify-content: center; }
+.dlg-or { text-align: center; color: var(--ink-2); margin: 8px 0 0; font-size: .85em; }
+.rail-btn[hidden], .dlg-switch[hidden], #google-wrap[hidden] { display: none !important; }

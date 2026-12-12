@@ -71,20 +71,68 @@ def _valid_username(name: str) -> bool:
     return 3 <= len(name) <= 40 and all(c.isalnum() or c in "_-" for c in name)
 
 
-def register_user(db, username: str, password: str) -> tuple[bool, str]:
-    """Create a self-registered member. Returns (ok, message)."""
-    name = (username or "").strip().lower()
-    if not _valid_username(name):
-        return False, "Username must be 3-40 letters, numbers, _ or -."
-    if len(password or "") < 12:
-        return False, "Password must be at least 12 characters."
-    if name == config.ADMIN_USERNAME.lower() or name in config.EXTRA_USERS:
-        return False, "That username is already taken."
-    if db.query(models.User).filter(models.User.username == name).first():
-        return False, "That username is already taken."
-    db.add(models.User(username=name, password_hash=hash_password(password)))
+def _code_hash(email: str, code: str) -> str:
+    # Keyed with the salt-free email so a leaked table cannot be brute-forced
+    # offline without also knowing the per-row email (6 digits are still weak
+    # alone, which is why attempts are capped and codes expire quickly).
+    return hmac.new(email.encode(), code.encode(), hashlib.sha256).hexdigest()
+
+
+def user_exists(db, email: str) -> bool:
+    if email == config.ADMIN_USERNAME.lower() or email in config.EXTRA_USERS:
+        return True
+    return db.query(models.User).filter(models.User.username == email).first() is not None
+
+
+def start_signup(db, email: str, password: str) -> Optional[str]:
+    """Store a pending signup and return the 6-digit code to email, or None
+    when no email should be sent (e.g. the address already has an account)."""
+    now = models.utcnow()
+    db.query(models.PendingSignup).filter(models.PendingSignup.expires_at < now).delete()
+    if user_exists(db, email):
+        db.commit()
+        return None
+    code = f"{secrets.randbelow(10**6):06d}"
+    row = db.query(models.PendingSignup).filter(models.PendingSignup.email == email).first()
+    if row and (now - row.sent_at).total_seconds() < 60:
+        raise HTTPException(429, "Please wait a minute before requesting another code.")
+    if row is None:
+        row = models.PendingSignup(email=email)
+        db.add(row)
+    row.code_hash = _code_hash(email, code)
+    row.password_hash = hash_password(password)
+    row.attempts = 0
+    row.sent_at = now
+    row.expires_at = now + timedelta(minutes=config.CODE_TTL_MINUTES)
+    db.commit()
+    return code
+
+
+def finish_signup(db, email: str, code: str) -> tuple[bool, str]:
+    """Check the code and create the account. Returns (ok, message)."""
+    row = db.query(models.PendingSignup).filter(models.PendingSignup.email == email).first()
+    if row is None or row.expires_at < models.utcnow():
+        return False, "That code has expired. Request a new one."
+    row.attempts += 1
+    if row.attempts > config.CODE_MAX_ATTEMPTS:
+        db.delete(row)
+        db.commit()
+        return False, "Too many wrong codes. Request a new one."
+    if not hmac.compare_digest(row.code_hash, _code_hash(email, code)):
+        db.commit()
+        return False, "Incorrect code."
+    if not user_exists(db, email):
+        db.add(models.User(username=email, password_hash=row.password_hash))
+    db.delete(row)
     db.commit()
     return True, "ok"
+
+
+def get_or_create_google_user(db, email: str) -> None:
+    if not user_exists(db, email):
+        # "!" can never be a valid scrypt hash, so password sign-in is impossible.
+        db.add(models.User(username=email, password_hash="!"))
+        db.commit()
 
 
 def authenticate(username: str, password: str, db=None) -> bool:
@@ -180,6 +228,25 @@ def require_reader(request: Request, db: Session = Depends(get_db)) -> Optional[
 
 def is_admin(sess: Optional[models.UserSession]) -> bool:
     return bool(sess) and sess.username.lower() == config.ADMIN_USERNAME.lower()
+
+
+def is_analyst(sess: Optional[models.UserSession]) -> bool:
+    """Full console access: the admin and accounts listed in DEFYNEX_USERS.
+    Everyone who signed up themselves is a chat-only member."""
+    return bool(sess) and (is_admin(sess) or sess.username.lower() in config.EXTRA_USERS)
+
+
+def role_of(sess: Optional[models.UserSession]) -> Optional[str]:
+    if not sess:
+        return None
+    return "analyst" if is_analyst(sess) else "member"
+
+
+def require_analyst(request: Request, db: Session = Depends(get_db)) -> models.UserSession:
+    sess = require_user(request, db)
+    if not is_analyst(sess):
+        raise HTTPException(403, "Your account can use the AI assistant only.")
+    return sess
 
 
 def scope_alerts(query, sess: Optional[models.UserSession]):

@@ -87,3 +87,17 @@ class UserSession(Base):
     expires_at = Column(DateTime, nullable=False, index=True)
     ip = Column(String(64), nullable=True)
     user_agent = Column(String(255), nullable=True)
+
+
+class PendingSignup(Base):
+    """An email address waiting for its verification code. Only hashes are
+    stored: the code is HMAC'd and the password is scrypt-hashed."""
+    __tablename__ = "pending_signups"
+
+    id = Column(Integer, primary_key=True)
+    email = Column(String(120), unique=True, nullable=False, index=True)
+    code_hash = Column(String(64), nullable=False)
+    password_hash = Column(String(255), nullable=False)
+    attempts = Column(Integer, default=0, nullable=False)
+    sent_at = Column(DateTime, default=utcnow, nullable=False)
+    expires_at = Column(DateTime, nullable=False, index=True)

@@ -83,7 +83,7 @@ def get_alert(alert_id: int, db: Session = Depends(get_db), sess=Depends(auth.re
 
 @router.patch("/{alert_id}/status", response_model=schemas.AlertOut)
 def update_status(alert_id: int, body: schemas.AlertStatusUpdate, db: Session = Depends(get_db),
-                  sess=Depends(auth.require_user)):
+                  sess=Depends(auth.require_analyst)):
     alert = _get_alert(db, alert_id, sess)
     alert.status = body.status
     db.commit()
@@ -97,7 +97,7 @@ def update_status(alert_id: int, body: schemas.AlertStatusUpdate, db: Session = 
     dependencies=[Depends(limit_ai)],
 )
 def investigate(alert_id: int, refresh: bool = False, db: Session = Depends(get_db),
-                sess=Depends(auth.require_user)):
+                sess=Depends(auth.require_analyst)):
     alert = _get_alert(db, alert_id, sess)
     events = sorted(alert.events, key=lambda e: e.timestamp)
     technique_ids = [t for t in (alert.mitre_techniques or "").split(",") if t]
@@ -136,7 +136,7 @@ ALLOWED_EXTENSIONS = (".jsonl", ".json", ".log", ".txt", ".ndjson")
 
 @router.post("/ingest-logs", dependencies=[Depends(limit_ingest)])
 async def ingest_logs(file: UploadFile = File(...), db: Session = Depends(get_db),
-                      sess=Depends(auth.require_user)):
+                      sess=Depends(auth.require_analyst)):
     """Upload a JSONL Sysmon / Windows Event Log file and run it through detection."""
     filename = (file.filename or "").lower()
     if not filename.endswith(ALLOWED_EXTENSIONS):

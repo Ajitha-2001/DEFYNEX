@@ -1,9 +1,18 @@
+import base64
+import hmac
+import json
 import logging
+import secrets
+import time
+from urllib.parse import urlencode
+
+import httpx
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
-from .. import auth, config, models, schemas
+from .. import auth, config, emailcheck, mailer, models, schemas
 from ..database import get_db
 from ..rate_limit import check, client_ip, limit_login, limit_register
 
@@ -13,7 +22,7 @@ log = logging.getLogger("defynex.auth")
 
 def _session_out(sess) -> schemas.SessionOut:
     if not sess:
-        return schemas.SessionOut(authenticated=False, public_read=config.PUBLIC_READ, allow_register=config.ALLOW_REGISTER)
+        return schemas.SessionOut(authenticated=False, public_read=config.PUBLIC_READ, allow_register=config.ALLOW_REGISTER, google_enabled=config.GOOGLE_ENABLED and config.ALLOW_REGISTER)
     return schemas.SessionOut(
         authenticated=True,
         username=sess.username,
@@ -21,6 +30,8 @@ def _session_out(sess) -> schemas.SessionOut:
         expires_at=sess.expires_at,
         public_read=config.PUBLIC_READ,
         allow_register=config.ALLOW_REGISTER,
+        google_enabled=config.GOOGLE_ENABLED and config.ALLOW_REGISTER,
+        role=auth.role_of(sess),
     )
 
 
@@ -56,28 +67,112 @@ def login(body: schemas.LoginIn, request: Request, response: Response, db: Sessi
     return _session_out(sess)
 
 
-@router.post("/register", response_model=schemas.SessionOut, dependencies=[Depends(limit_register)])
-def register(body: schemas.RegisterIn, request: Request, response: Response, db: Session = Depends(get_db)):
-    """Self-service sign-up. Only available while DEFYNEX_ALLOW_REGISTER is
-    true (it is false by default). Members only see their own uploads."""
+def _start_session(db, request, response, username: str):
+    ip = client_ip(request)
+    token, sess = auth.create_session(db, username, ip, request.headers.get("user-agent", ""))
+    _set_cookie(response, token)
+    return sess
+
+
+def _set_cookie(response, token: str):
+    response.set_cookie(
+        key=config.COOKIE_NAME, value=token, max_age=config.SESSION_HOURS * 3600,
+        httponly=True, secure=config.COOKIE_SECURE, samesite="strict", path="/",
+    )
+
+
+@router.post("/register/start", status_code=202, dependencies=[Depends(limit_register)])
+def register_start(body: schemas.RegisterStartIn, db: Session = Depends(get_db)):
+    """Step 1 of email sign-up: validate the address and email a 6-digit code."""
     if not config.ALLOW_REGISTER:
         raise HTTPException(403, "Registration is closed.")
-    ok, msg = auth.register_user(db, body.username, body.pw)
+    ok, email = emailcheck.validate(body.email)
     if not ok:
-        raise HTTPException(409, msg)
-    ip = client_ip(request)
-    token, sess = auth.create_session(db, body.username.strip().lower(), ip, request.headers.get("user-agent", ""))
-    response.set_cookie(
-        key=config.COOKIE_NAME,
-        value=token,
-        max_age=config.SESSION_HOURS * 3600,
-        httponly=True,
-        secure=config.COOKIE_SECURE,
-        samesite="strict",
-        path="/",
-    )
-    log.info("registered user=%r from %s", body.username[:40], ip)
+        raise HTTPException(422, email)
+    if not mailer.configured() and config.IS_PRODUCTION:
+        raise HTTPException(503, "Email sign-up is not available right now.")
+    check(f"register:email:{email}", 5)  # per address per hour
+    code = auth.start_signup(db, email, body.password)
+    if code and not mailer.send_code(email, code):
+        raise HTTPException(503, "Could not send the verification email. Try again later.")
+    # Same answer whether or not the address already has an account.
+    return {"detail": "If this address can be registered, a verification code has been sent."}
+
+
+@router.post("/register/verify", response_model=schemas.SessionOut, dependencies=[Depends(limit_login)])
+def register_verify(body: schemas.RegisterVerifyIn, request: Request, response: Response, db: Session = Depends(get_db)):
+    """Step 2: the right code creates the account and signs the user in."""
+    if not config.ALLOW_REGISTER:
+        raise HTTPException(403, "Registration is closed.")
+    ok, email = emailcheck.validate(body.email)
+    if not ok:
+        raise HTTPException(422, email)
+    done, msg = auth.finish_signup(db, email, body.code)
+    if not done:
+        raise HTTPException(400, msg)
+    sess = _start_session(db, request, response, email)
+    log.info("registered user=%r from %s", email, client_ip(request))
     return _session_out(sess)
+
+
+# ---------------------------------------------------------------- Google
+_GOOGLE_STATE_COOKIE = "dfx_oauth_state"
+_GOOGLE_ISSUERS = {"accounts.google.com", "https://accounts.google.com"}
+
+
+def _back(fragment: str) -> RedirectResponse:
+    return RedirectResponse(config.FRONTEND_URL.rstrip("/") + "/#" + fragment, status_code=303)
+
+
+@router.get("/google/start")
+def google_start():
+    if not config.GOOGLE_ENABLED or not config.ALLOW_REGISTER:
+        raise HTTPException(404, "Google sign-in is not enabled.")
+    state = secrets.token_urlsafe(24)
+    query = urlencode({
+        "client_id": config.GOOGLE_CLIENT_ID, "redirect_uri": config.GOOGLE_REDIRECT_URI,
+        "response_type": "code", "scope": "openid email", "state": state,
+        "prompt": "select_account",
+    })
+    resp = RedirectResponse("https://accounts.google.com/o/oauth2/v2/auth?" + query, status_code=303)
+    # Lax (not Strict): the cookie must come back on Google's cross-site redirect.
+    resp.set_cookie(_GOOGLE_STATE_COOKIE, state, max_age=600, httponly=True,
+                    secure=config.COOKIE_SECURE, samesite="lax", path="/api/auth/google")
+    return resp
+
+
+@router.get("/google/callback")
+def google_callback(request: Request, db: Session = Depends(get_db), code: str = "", state: str = ""):
+    cookie = request.cookies.get(_GOOGLE_STATE_COOKIE, "")
+    if not (config.GOOGLE_ENABLED and config.ALLOW_REGISTER and code and state and cookie
+            and hmac.compare_digest(state, cookie)):
+        return _back("auth=failed")
+    try:
+        r = httpx.post("https://oauth2.googleapis.com/token", data={
+            "code": code, "client_id": config.GOOGLE_CLIENT_ID,
+            "client_secret": config.GOOGLE_CLIENT_SECRET,
+            "redirect_uri": config.GOOGLE_REDIRECT_URI, "grant_type": "authorization_code",
+        }, timeout=15, follow_redirects=False)
+        r.raise_for_status()
+        # The ID token came straight from Google's token endpoint over TLS, so
+        # (per Google's docs) its signature need not be re-verified; claims are.
+        payload = r.json()["id_token"].split(".")[1]
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    except Exception as exc:
+        log.warning("google sign-in failed: %s", type(exc).__name__)
+        return _back("auth=failed")
+    email = str(claims.get("email", "")).strip().lower()
+    ok, email = emailcheck.validate(email)
+    if (claims.get("iss") not in _GOOGLE_ISSUERS or claims.get("aud") != config.GOOGLE_CLIENT_ID
+            or claims.get("exp", 0) < time.time() or claims.get("email_verified") is not True or not ok):
+        return _back("auth=failed")
+    auth.get_or_create_google_user(db, email)
+    token, _sess = auth.create_session(db, email, client_ip(request), request.headers.get("user-agent", ""))
+    resp = _back("auth=ok")
+    _set_cookie(resp, token)
+    resp.delete_cookie(_GOOGLE_STATE_COOKIE, path="/api/auth/google")
+    log.info("google sign-in user=%r", email)
+    return resp
 
 
 @router.post("/logout", status_code=204)
