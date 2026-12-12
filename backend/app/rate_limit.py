@@ -20,7 +20,7 @@ from collections import deque
 from fastapi import Depends, HTTPException, Request
 
 from . import config
-from .auth import require_user
+from .auth import ai_actor, write_actor
 
 _calls: dict[str, deque] = {}
 _lock = threading.Lock()
@@ -69,30 +69,33 @@ def check(key: str, limit: int, window: int = 3600) -> None:
         history.append(now)
 
 
-def _per_user(bucket: str, request: Request, limit: int) -> None:
-    """Limit by IP *and* by signed-in user, so rotating IPs or sharing one
-    IP between many accounts cannot dodge or exhaust the budget. Ordering
-    matters: the signed-in user is resolved by the route's own dependency
-    first (FastAPI caches it), see auth.require_user."""
-    check(f"{bucket}:{client_ip(request)}", limit)
-    user = getattr(request.state, "username", None)
-    if user:
-        check(f"{bucket}:user:{user}", limit)
+def _limited(bucket: str, request: Request, actor, user_limit: int, anon_limit: int) -> None:
+    """Per IP always, plus per account when signed in. Anonymous visitors get
+    a smaller budget than accounts."""
+    check(f"{bucket}:{client_ip(request)}", user_limit if actor.signed_in else anon_limit)
+    if actor.signed_in:
+        check(f"{bucket}:user:{actor.owner}", user_limit)
 
 
-def limit_ai(request: Request, sess=Depends(require_user)) -> None:
-    request.state.username = sess.username.lower()
-    _per_user("ai", request, config.AI_LIMIT_PER_HOUR)
+def limit_ai_for(actor) -> None:
+    """AI quota check for code paths that are not behind limit_ai."""
+    check(f"ai:user:{actor.owner}", config.AI_LIMIT_PER_HOUR)
 
 
-def limit_ingest(request: Request, sess=Depends(require_user)) -> None:
-    request.state.username = sess.username.lower()
-    _per_user("ingest", request, config.INGEST_LIMIT_PER_HOUR)
+def limit_ai(request: Request, actor=Depends(ai_actor)) -> None:
+    _limited("ai", request, actor, config.AI_LIMIT_PER_HOUR, config.AI_LIMIT_PER_HOUR)
 
 
-def limit_ioc(request: Request, sess=Depends(require_user)) -> None:
-    request.state.username = sess.username.lower()
-    _per_user("ioc", request, config.IOC_LIMIT_PER_HOUR)
+def limit_ingest(request: Request, actor=Depends(write_actor)) -> None:
+    _limited("ingest", request, actor, config.INGEST_LIMIT_PER_HOUR, config.ANON_INGEST_LIMIT_PER_HOUR)
+
+
+def limit_ioc(request: Request, actor=Depends(write_actor)) -> None:
+    _limited("ioc", request, actor, config.IOC_LIMIT_PER_HOUR, config.ANON_IOC_LIMIT_PER_HOUR)
+
+
+def limit_general(request: Request, actor=Depends(write_actor)) -> None:
+    _limited("gen", request, actor, 600, 300)
 
 
 def limit_login(request: Request) -> None:

@@ -109,6 +109,8 @@ AI_LIMIT_PER_HOUR = _int("DEFYNEX_AI_RATE_LIMIT_PER_HOUR", 60)
 INGEST_LIMIT_PER_HOUR = _int("DEFYNEX_INGEST_RATE_LIMIT_PER_HOUR", 30)
 IOC_LIMIT_PER_HOUR = _int("DEFYNEX_IOC_RATE_LIMIT_PER_HOUR", 120)
 LOGIN_LIMIT_PER_15_MIN = _int("DEFYNEX_LOGIN_RATE_LIMIT", 8)
+ANON_INGEST_LIMIT_PER_HOUR = _int("DEFYNEX_ANON_INGEST_RATE_LIMIT", 10)   # log uploads per IP per hour, no login
+ANON_IOC_LIMIT_PER_HOUR = _int("DEFYNEX_ANON_IOC_RATE_LIMIT", 30)         # IOC lookups per IP per hour, no login
 REGISTER_LIMIT_PER_HOUR = _int("DEFYNEX_REGISTER_RATE_LIMIT", 10)   # verification emails per IP per hour
 
 # --- Input limits ---------------------------------------------------------

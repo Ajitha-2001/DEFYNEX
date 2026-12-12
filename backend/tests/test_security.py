@@ -23,7 +23,7 @@ def test_signup_with_email_code():
     c = new_client()
     h = register(c, "Person@Gmail.com")
     s = c.get("/api/auth/session").json()
-    assert s["authenticated"] and s["username"] == "person@gmail.com" and s["role"] == "member"
+    assert s["authenticated"] and s["username"] == "person@gmail.com"
     assert h["X-CSRF-Token"]
 
 
@@ -77,26 +77,85 @@ def test_password_login_after_signup():
     login(new_client(), "login@gmail.com", "another-long-pass-9")
 
 
-# -------------------------------------------------- chat-only members
-def test_members_are_chat_only():
+# ------------------------------------------- open tools, AI needs sign-in
+H = {"X-Defynex": "1"}
+
+
+def seed_shared_alert():
+    from app import models
+    from app.database import SessionLocal
+    db = SessionLocal()
+    a = models.Alert(title="Demo alert", severity="Low", status="Open", source="demo", host="h1", owner=None)
+    db.add(a)
+    db.commit()
+    aid = a.id
+    db.close()
+    return aid
+
+
+def test_everything_but_ai_works_without_login():
+    c = new_client()
+    assert c.get("/api/alerts").status_code == 200
+    assert c.get("/api/alerts/summary").status_code == 200
+    r = c.post("/api/ioc/analyze", json={"value": "8.8.8.8", "type": "ip"}, headers=H)
+    assert r.status_code == 200
+    r = upload(c, H)
+    assert r.status_code == 200 and r.json()["alerts_created"] >= 1
+    mine = c.get("/api/alerts").json()
+    assert mine
+    # Investigate works (rule-based) and the owner may change status.
+    aid = mine[0]["id"]
+    inv = c.post(f"/api/alerts/{aid}/investigate", headers=H)
+    assert inv.status_code == 200 and inv.json()["ai_generated"] is False
+    assert c.patch(f"/api/alerts/{aid}/status", json={"status": "Closed"}, headers=H).status_code == 200
+
+
+def test_ai_features_need_sign_in():
+    c = new_client()
+    assert c.post("/api/chat", json={"message": "hi"}, headers=H).status_code == 401
+    assert c.post("/api/alerts/1/report", headers=H).status_code == 401
+
+
+def test_signed_in_member_can_chat_and_use_tools():
     c = new_client()
     h = register(c, "member@gmail.com")
     assert c.post("/api/chat", json={"message": "what is lateral movement?"}, headers=h).status_code == 200
-    assert upload(c, h).status_code == 403
-    assert c.post("/api/ioc/analyze", json={"value": "1.1.1.1", "type": "ip"}, headers=h).status_code == 403
-    assert c.post("/api/alerts/1/investigate", headers=h).status_code == 403
-    assert c.post("/api/alerts/1/report", headers=h).status_code == 403
-    assert c.patch("/api/alerts/1/status", json={"status": "Closed"}, headers=h).status_code == 403
-    assert c.get("/api/alerts").json() == []
+    assert upload(c, h).status_code == 200
+    assert c.post("/api/ioc/analyze", json={"value": "1.1.1.1", "type": "ip"}, headers=h).status_code == 200
 
 
-def test_requires_sign_in(client):
-    assert client.get("/api/alerts").status_code == 401
-    assert client.post("/api/chat", json={"message": "hi"}).status_code in (401, 403)
+def test_anonymous_visitors_are_isolated_from_each_other():
+    a, b = new_client(), new_client()
+    assert upload(a, H).status_code == 200
+    assert a.get("/api/alerts").json()
+    assert b.get("/api/alerts").json() == []
+    aid = a.get("/api/alerts").json()[0]["id"]
+    assert b.get(f"/api/alerts/{aid}").status_code == 404
+    assert b.patch(f"/api/alerts/{aid}/status", json={"status": "Closed"}, headers=H).status_code == 404
+
+
+def test_shared_demo_alerts_are_readable_but_read_only():
+    aid = seed_shared_alert()
+    c = new_client()
+    assert any(x["id"] == aid for x in c.get("/api/alerts").json())
+    assert c.get(f"/api/alerts/{aid}").status_code == 200
+    assert c.post(f"/api/alerts/{aid}/investigate", headers=H).status_code == 200
+    assert c.patch(f"/api/alerts/{aid}/status", json={"status": "Closed"}, headers=H).status_code == 403
+
+
+def test_anonymous_writes_need_the_header(client):
+    assert client.post("/api/ioc/analyze", json={"value": "8.8.8.8", "type": "ip"}).status_code == 403
+
+
+def test_anonymous_limits_are_tighter(monkeypatch):
+    monkeypatch.setattr(config, "ANON_IOC_LIMIT_PER_HOUR", 2)
+    c = new_client()
+    codes = [c.post("/api/ioc/analyze", json={"value": "8.8.8.8", "type": "ip"}, headers=H).status_code for _ in range(3)]
+    assert codes == [200, 200, 429]
 
 
 # ----------------------------------------------- analysts / isolation
-def test_analysts_only_see_their_own_alerts(monkeypatch):
+def test_signed_in_users_only_see_their_own_alerts(monkeypatch):
     monkeypatch.setitem(config.EXTRA_USERS, "analyst2", auth.hash_password("analyst-password-2"))
     monkeypatch.setitem(config.EXTRA_USERS, "analyst3", auth.hash_password("analyst-password-3"))
     a, b, admin = new_client(), new_client(), new_client()
@@ -104,8 +163,9 @@ def test_analysts_only_see_their_own_alerts(monkeypatch):
     hb = login(b, "analyst3", "analyst-password-3")
     assert upload(a, ha).status_code == 200
     mine = a.get("/api/alerts").json()
-    assert mine and b.get("/api/alerts").json() == []
+    assert mine
     aid = mine[0]["id"]
+    assert all(x["id"] != aid for x in b.get("/api/alerts").json())
     assert b.get(f"/api/alerts/{aid}").status_code == 404
     assert b.patch(f"/api/alerts/{aid}/status", json={"status": "Closed"}, headers=hb).status_code == 404
     login(admin, "admin", "admin-password-123")

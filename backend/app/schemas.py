@@ -103,4 +103,3 @@ class SessionOut(BaseModel):
     public_read: bool
     allow_register: bool = False
     google_enabled: bool = False
-    role: Optional[str] = None   # "analyst" (full console) or "member" (AI chat only)

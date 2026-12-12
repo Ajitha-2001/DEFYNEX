@@ -8,7 +8,7 @@ Live site: https://defynexai.cv · API: https://api.defynexai.cv · Repository: 
 
 - **Redesigned, animated frontend.** An animated attack-chain hero, a sidebar console with an animated severity donut, staggered timelines, typed AI summaries, a risk gauge for IOCs, drag-and-drop uploads, toasts and skeleton loading. Works on phones; respects `prefers-reduced-motion`.
 - **No build step and no third-party JavaScript.** Plain HTML, CSS and JS (`frontend/assets`). React, Babel and the Tailwind runtime CDN are gone, so the CSP can block all inline and eval'd script.
-- **Real access control.** Analyst sign-in, server-side sessions, CSRF protection. Anyone can sign up with a verified email (Gmail, Outlook, etc.; disposable mail is blocked) or Google, and gets the AI assistant only. Alerts, uploads and IOC tools are for the admin / `DEFYNEX_USERS`, and each analyst only sees their own uploads. Set `DEFYNEX_ALLOW_REGISTER=false` to close sign-up. Rate limits apply per IP and per user. See [SECURITY.md](SECURITY.md) for the full review.
+- **Real access control.** Analyst sign-in, server-side sessions, CSRF protection. Overview, alerts, log upload and the IOC analyzer work without signing in; each visitor only sees their own uploads (plus shared demo alerts, which are read-only). Signing up (verified email, disposable mail blocked, or Google) unlocks the AI features: chat, AI-written summaries and reports. Set `DEFYNEX_ALLOW_REGISTER=false` to close sign-up. Rate limits apply per IP and per user. See [SECURITY.md](SECURITY.md) for the full review.
 - **Better analysis.** Search and filters, cached AI summaries, Markdown report download, IPv6 and stronger URL heuristics, JSON-array uploads.
 
 ## Project structure
