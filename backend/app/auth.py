@@ -67,13 +67,47 @@ def _dummy_hash() -> str:
     return _DUMMY_HASH
 
 
-def authenticate(username: str, password: str) -> bool:
-    if not config.ADMIN_PASSWORD_HASH:
-        verify_password(password, _dummy_hash())
-        return False
-    user_ok = hmac.compare_digest(username.encode(), config.ADMIN_USERNAME.encode())
-    pw_ok = verify_password(password, config.ADMIN_PASSWORD_HASH if user_ok else _dummy_hash())
-    return user_ok and pw_ok
+def _valid_username(name: str) -> bool:
+    return 3 <= len(name) <= 40 and all(c.isalnum() or c in "_-" for c in name)
+
+
+def register_user(db, username: str, password: str) -> tuple[bool, str]:
+    """Create a self-registered member. Returns (ok, message)."""
+    name = (username or "").strip().lower()
+    if not _valid_username(name):
+        return False, "Username must be 3-40 letters, numbers, _ or -."
+    if len(password or "") < 12:
+        return False, "Password must be at least 12 characters."
+    if name == config.ADMIN_USERNAME.lower() or name in config.EXTRA_USERS:
+        return False, "That username is already taken."
+    if db.query(models.User).filter(models.User.username == name).first():
+        return False, "That username is already taken."
+    db.add(models.User(username=name, password_hash=hash_password(password)))
+    db.commit()
+    return True, "ok"
+
+
+def authenticate(username: str, password: str, db=None) -> bool:
+    """Admin first, then any member listed in DEFYNEX_USERS.
+
+    A wrong username costs the same time as a wrong password (dummy hash),
+    so nobody can tell from timing whether a username exists.
+    """
+    name = (username or "").strip().lower()
+    if name == config.ADMIN_USERNAME.lower():
+        if not config.ADMIN_PASSWORD_HASH:
+            verify_password(password, _dummy_hash())
+            return False
+        return verify_password(password, config.ADMIN_PASSWORD_HASH)
+    stored = config.EXTRA_USERS.get(name)
+    if stored is not None:
+        return verify_password(password, stored)
+    if db is not None:
+        user = db.query(models.User).filter(models.User.username == name).first()
+        if user is not None:
+            return verify_password(password, user.password_hash)
+    verify_password(password, _dummy_hash())
+    return False
 
 
 def _token_hash(token: str) -> str:

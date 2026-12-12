@@ -431,3 +431,7 @@ dialog[open] { animation: pop .35s var(--ease); }
   .hero p.lede, .hero .ctas { opacity: 1; }
   .reveal { opacity: 1; transform: none; }
 }
+
+/* Sign in / Create account switch in the login dialog */
+.dlg-switch { margin: 4px 0 0; }
+.linklike { background: none; border: 0; padding: 0; color: var(--accent, #6ea8fe); font: inherit; cursor: pointer; text-decoration: underline; }

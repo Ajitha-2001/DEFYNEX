@@ -25,10 +25,44 @@ IS_PRODUCTION = ENVIRONMENT == "production"
 ADMIN_USERNAME = os.getenv("DEFYNEX_ADMIN_USERNAME", "admin")
 # scrypt hash produced by:  python -m app.auth hash-password
 ADMIN_PASSWORD_HASH = os.getenv("DEFYNEX_ADMIN_PASSWORD_HASH", "")
+
+
+def _parse_users(raw: str) -> dict:
+    """Extra member accounts from DEFYNEX_USERS.
+
+    Format (one Railway variable, entries separated by ";"):
+        username:scrypt:N:r:p:salt:dk;username2:scrypt:N:r:p:salt:dk
+    The hash itself contains ":" so split only on the FIRST colon.
+    Usernames are 3-40 chars, letters/digits/_/- only. Bad entries are ignored.
+    """
+    users = {}
+    for entry in (raw or "").split(";"):
+        entry = entry.strip()
+        if not entry or ":" not in entry:
+            continue
+        name, _, pw_hash = entry.partition(":")
+        name = name.strip().lower()
+        pw_hash = pw_hash.strip()
+        if not (3 <= len(name) <= 40) or not all(c.isalnum() or c in "_-" for c in name):
+            continue
+        if name == ADMIN_USERNAME.lower() or not pw_hash.startswith("scrypt:"):
+            continue
+        users[name] = pw_hash
+    return users
+
+
+# Extra member accounts. Same access as the admin (upload, AI, IOC, status
+# changes) — there is no read-only member role in this version. No sign-up:
+# only the usernames listed here can sign in, and only you can add them.
+EXTRA_USERS = _parse_users(os.getenv("DEFYNEX_USERS", ""))
 # When false (default) every data endpoint needs a signed-in analyst.
 # When true, alerts can be *read* anonymously; anything that writes data or
 # spends AI / threat-intel quota still requires sign-in.
 PUBLIC_READ = _bool("DEFYNEX_PUBLIC_READ", False)
+# Anyone on the internet can create their own account on the site.
+# Set false in Railway to close registration again (existing accounts
+# keep working; only new sign-ups stop).
+ALLOW_REGISTER = _bool("DEFYNEX_ALLOW_REGISTER", True)
 SESSION_HOURS = _int("DEFYNEX_SESSION_HOURS", 8)
 # Must be true behind HTTPS (production). Set false only for http://localhost.
 COOKIE_SECURE = _bool("DEFYNEX_COOKIE_SECURE", IS_PRODUCTION)

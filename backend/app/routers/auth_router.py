@@ -31,7 +31,7 @@ def get_session(sess=Depends(auth.current_session)):
 @router.post("/login", response_model=schemas.SessionOut, dependencies=[Depends(limit_login)])
 def login(body: schemas.LoginIn, request: Request, response: Response, db: Session = Depends(get_db)):
     ip = client_ip(request)
-    if not auth.authenticate(body.username, body.password):
+    if not auth.authenticate(body.username, body.password, db):
         log.warning("failed sign-in for user=%r from %s", body.username[:40], ip)
         raise HTTPException(401, "Incorrect username or password.")
     # Rotate: drop any session cookie the browser already had.
@@ -51,6 +51,31 @@ def login(body: schemas.LoginIn, request: Request, response: Response, db: Sessi
         path="/",
     )
     log.info("sign-in user=%r from %s", body.username[:40], ip)
+    return _session_out(sess)
+
+
+@router.post("/register", response_model=schemas.SessionOut, dependencies=[Depends(limit_login)])
+def register(body: schemas.RegisterIn, request: Request, response: Response, db: Session = Depends(get_db)):
+    """Self-service sign-up. Anyone can create an account while
+    DEFYNEX_ALLOW_REGISTER is true (the default in this build).
+    New members get the same analyst access as the admin."""
+    if not config.ALLOW_REGISTER:
+        raise HTTPException(403, "Registration is closed.")
+    ok, msg = auth.register_user(db, body.username, body.pw)
+    if not ok:
+        raise HTTPException(409, msg)
+    ip = client_ip(request)
+    token, sess = auth.create_session(db, body.username.strip().lower(), ip, request.headers.get("user-agent", ""))
+    response.set_cookie(
+        key=config.COOKIE_NAME,
+        value=token,
+        max_age=config.SESSION_HOURS * 3600,
+        httponly=True,
+        secure=config.COOKIE_SECURE,
+        samesite="strict",
+        path="/",
+    )
+    log.info("registered user=%r from %s", body.username[:40], ip)
     return _session_out(sess)
 
 

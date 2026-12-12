@@ -195,8 +195,22 @@
 
   // ----------------------------------------------------------------- auth UI
   const dlg = $("#login-dlg");
-  function openLogin() {
+  let authMode = "login"; // "login" | "register"
+  function setAuthMode(mode) {
+    authMode = mode;
+    const reg = mode === "register";
+    $("#login-title").textContent = reg ? "Create an account" : "Sign in";
+    $("#login-sub").textContent = reg
+      ? "Pick a username and a password (at least 12 characters). Anyone can register."
+      : "Sign in to your Defynex account.";
+    $("#login-pass2-field").hidden = !reg;
+    $("#login-submit").textContent = reg ? "Create account" : "Sign in";
+    $("#login-switch").textContent = reg ? "Back to sign in" : "Create an account";
     $("#login-err").textContent = "";
+  }
+  $("#login-switch").addEventListener("click", () => setAuthMode(authMode === "register" ? "login" : "register"));
+  function openLogin() {
+    setAuthMode("login");
     $("#login-form").reset();
     if (typeof dlg.showModal === "function") dlg.showModal(); else dlg.setAttribute("open", "");
     setTimeout(() => $("#login-user").focus(), 30);
@@ -207,18 +221,24 @@
     const u = $("#login-user").value.trim(), pw = $("#login-pass").value;
     const err = $("#login-err");
     if (!u || !pw) { err.textContent = "Enter your username and password."; return; }
+    if (authMode === "register") {
+      if (pw.length < 12) { err.textContent = "Password must be at least 12 characters."; return; }
+      if (pw !== $("#login-pass2").value) { err.textContent = "Passwords do not match."; return; }
+    }
     const btn = $("#login-submit");
-    btn.disabled = true; btn.replaceChildren(h("span", { class: "spin" }), "Signing in");
+    const busy = authMode === "register" ? "Creating account" : "Signing in";
+    btn.disabled = true; btn.replaceChildren(h("span", { class: "spin" }), busy);
     try {
-      const s = await api("/api/auth/login", { method: "POST", json: { username: u, password: pw } });
-      $("#login-pass").value = "";
+      const url = authMode === "register" ? "/api/auth/register" : "/api/auth/login";
+      const s = await api(url, { method: "POST", json: { username: u, password: pw } });
+      $("#login-pass").value = ""; $("#login-pass2").value = "";
       dlg.close();
       setSession(s);
-      toast("Signed in as " + s.username + ".");
+      toast(authMode === "register" ? "Account created — signed in as " + s.username + "." : "Signed in as " + s.username + ".");
     } catch (e) {
       err.textContent = e.status === 401 ? "Incorrect username or password." : e.message;
       $("#login-pass").select();
-    } finally { btn.disabled = false; btn.textContent = "Sign in"; }
+    } finally { btn.disabled = false; btn.textContent = authMode === "register" ? "Create account" : "Sign in"; }
   });
   $("#auth-btn").addEventListener("click", async () => {
     if (!state.session.authenticated) { openLogin(); return; }

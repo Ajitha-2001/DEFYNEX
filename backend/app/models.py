@@ -58,6 +58,18 @@ class ChatMessage(Base):
     created_at = Column(DateTime, default=utcnow)
 
 
+class User(Base):
+    """A self-registered member account. Password is a scrypt hash only —
+    the plain password is never stored. Admin / DEFYNEX_USERS accounts are
+    NOT stored here; they are checked in auth.authenticate()."""
+    __tablename__ = "users"
+
+    id = Column(Integer, primary_key=True)
+    username = Column(String(40), unique=True, nullable=False, index=True)
+    password_hash = Column(String(255), nullable=False)
+    created_at = Column(DateTime, default=utcnow, nullable=False)
+
+
 class UserSession(Base):
     """Server-side analyst session. Only a SHA-256 hash of the session token
     is stored, so a leaked database cannot be replayed as live sessions."""

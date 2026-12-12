@@ -77,6 +77,12 @@ class AlertStatusUpdate(BaseModel):
     status: Status
 
 
+class RegisterIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+    username: str = Field(..., min_length=3, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")
+    pw: str = Field(..., min_length=12, max_length=256, alias="password")
+
+
 class LoginIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     username: str = Field(..., min_length=1, max_length=120)
