@@ -439,3 +439,5 @@ dialog[open] { animation: pop .35s var(--ease); }
 .btn-google { width: 100%; justify-content: center; }
 .dlg-or { text-align: center; color: var(--ink-2); margin: 8px 0 0; font-size: .85em; }
 .rail-btn[hidden], .dlg-switch[hidden], #google-wrap[hidden] { display: none !important; }
+
+[hidden] { display: none !important; }
