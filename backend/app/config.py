@@ -106,6 +106,9 @@ FRONTEND_URL = os.getenv("DEFYNEX_FRONTEND_URL", "https://defynexai.cv")
 
 # --- Rate limits ----------------------------------------------------------
 AI_LIMIT_PER_HOUR = _int("DEFYNEX_AI_RATE_LIMIT_PER_HOUR", 60)
+# Hard daily caps so a prepaid AI balance cannot be drained.
+AI_DAILY_LIMIT_PER_USER = _int("DEFYNEX_AI_DAILY_LIMIT_PER_USER", 30)    # AI requests per account per day
+AI_DAILY_LIMIT_GLOBAL = _int("DEFYNEX_AI_DAILY_LIMIT_GLOBAL", 500)       # AI requests for the whole site per day
 INGEST_LIMIT_PER_HOUR = _int("DEFYNEX_INGEST_RATE_LIMIT_PER_HOUR", 30)
 IOC_LIMIT_PER_HOUR = _int("DEFYNEX_IOC_RATE_LIMIT_PER_HOUR", 120)
 LOGIN_LIMIT_PER_15_MIN = _int("DEFYNEX_LOGIN_RATE_LIMIT", 8)

@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from . import config, models
+from . import ai_assistant, config, models
 from .database import engine, migrate
 from .routers import alerts, auth_router, chat_router, ioc_router, tools_router
 
@@ -104,4 +104,7 @@ app.include_router(tools_router.router)
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok"}
+    # Which AI is active (never the key or URL), so a deploy can be verified.
+    key, _url, model, custom = ai_assistant._provider()
+    return {"status": "ok", "ai": {"enabled": bool(key), "model": model if key else None,
+                                    "provider": ("custom" if custom else "built-in") if key else None}}

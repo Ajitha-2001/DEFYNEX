@@ -125,7 +125,7 @@
     if (!res.ok) {
       if (res.status === 401 && state.session.authenticated) { setSession({ authenticated: false, public_read: state.session.public_read }); }
       let msg = (data && typeof data.detail === "string") ? data.detail : `Request failed (${res.status}).`;
-      if (res.status === 429) msg = "Rate limit reached. Wait a few minutes and try again.";
+      if (res.status === 429 && !/^Daily/.test(msg)) msg = "Rate limit reached. Wait a few minutes and try again.";
       throw new ApiError(res.status, msg);
     }
     return data;

@@ -19,34 +19,66 @@ import httpx
 
 log = logging.getLogger("defynex.ai")
 
-GROQ_API_KEY = os.getenv("GROQ_API_KEY")
-COARENA_API_KEY = os.getenv("COARENA_API_KEY")
 GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
 COARENA_API_URL = "https://coarena.ai/api/v1/chat/completions"
+_warned: set = set()
+
+
+def _warn_once(msg: str) -> None:
+    if msg not in _warned:
+        _warned.add(msg)
+        log.warning(msg)
+
+
+def _chat_url(base: str) -> str:
+    """Accept either a base URL (https://host/v1) or the full chat endpoint."""
+    base = base.strip().rstrip("/")
+    return base if base.endswith("/chat/completions") else base + "/chat/completions"
 
 
 def _provider():
-    if COARENA_API_KEY:
-        model = os.getenv("DEFYNEX_MODEL", "").strip()
+    """Pick the AI provider. Returns (api_key, url, model, custom) or Nones.
+
+    1. Custom OpenAI-compatible provider (e.g. Wiro, Gemini, OpenRouter):
+       DEFYNEX_AI_URL + DEFYNEX_AI_KEY + DEFYNEX_MODEL.
+    2. Coarena (COARENA_API_KEY + DEFYNEX_MODEL).
+    3. Groq (GROQ_API_KEY, default model llama-3.3-70b-versatile).
+    Read at call time so changing a Railway variable needs only a restart.
+    """
+    model = os.getenv("DEFYNEX_MODEL", "").strip()
+    custom_key = os.getenv("DEFYNEX_AI_KEY", "").strip()
+    custom_url = os.getenv("DEFYNEX_AI_URL", "").strip()
+    if custom_key or custom_url:
+        if not (custom_key and custom_url and model):
+            _warn_once("Custom AI provider needs DEFYNEX_AI_URL, DEFYNEX_AI_KEY and DEFYNEX_MODEL; AI disabled until all three are set.")
+            return None, None, None, False
+        if not custom_url.lower().startswith("https://"):
+            _warn_once("DEFYNEX_AI_URL must start with https://; AI disabled.")
+            return None, None, None, False
+        return custom_key, _chat_url(custom_url), model, True
+    coarena = os.getenv("COARENA_API_KEY", "").strip()
+    if coarena:
         if not model:
-            # No guessed default: an invalid model ID would fail every call and
-            # silently fall back to rule-based output.
-            log.warning("COARENA_API_KEY is set but DEFYNEX_MODEL is not; AI disabled until it is set.")
-            return None, None, None
-        return COARENA_API_KEY, COARENA_API_URL, model
-    if GROQ_API_KEY:
-        return GROQ_API_KEY, GROQ_API_URL, os.getenv("DEFYNEX_MODEL", "llama-3.3-70b-versatile")
-    return None, None, None
+            _warn_once("COARENA_API_KEY is set but DEFYNEX_MODEL is not; AI disabled until it is set.")
+            return None, None, None, False
+        return coarena, COARENA_API_URL, model, False
+    groq = os.getenv("GROQ_API_KEY", "").strip()
+    if groq:
+        return groq, GROQ_API_URL, model or "llama-3.3-70b-versatile", False
+    return None, None, None, False
 
 
 def _call_llm(system: str, user_message: str, max_tokens: int = 800) -> Optional[str]:
-    api_key, api_url, model = _provider()
+    api_key, api_url, model, custom = _provider()
     if not api_key:
         return None
+    headers = {"Authorization": f"Bearer {api_key}", "content-type": "application/json"}
+    if custom:
+        headers["x-api-key"] = api_key   # some gateways (e.g. Wiro) read this header instead
     try:
         resp = httpx.post(
             api_url,
-            headers={"Authorization": f"Bearer {api_key}", "content-type": "application/json"},
+            headers=headers,
             json={
                 "model": model,
                 "max_tokens": max_tokens,
