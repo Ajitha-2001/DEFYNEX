@@ -52,10 +52,10 @@ def _sweep(now: float, window: int) -> None:
             _calls.pop(key, None)
 
 
-def check(key: str, limit: int, window: int = 3600) -> None:
+def check(key: str, limit: int, window: int = 3600, detail: str = "Too many requests. Please wait a moment and try again.") -> None:
     now = time.time()
     with _lock:
-        _sweep(now, 3600)
+        _sweep(now, 86400)   # longest window in use (daily AI caps)
         history = _calls.setdefault(key, deque())
         while history and history[0] <= now - window:
             history.popleft()
@@ -63,7 +63,7 @@ def check(key: str, limit: int, window: int = 3600) -> None:
             retry_after = int(window - (now - history[0])) + 1
             raise HTTPException(
                 status_code=429,
-                detail="Too many requests. Please wait a moment and try again.",
+                detail=detail,
                 headers={"Retry-After": str(retry_after)},
             )
         history.append(now)
@@ -77,13 +77,25 @@ def _limited(bucket: str, request: Request, actor, user_limit: int, anon_limit: 
         check(f"{bucket}:user:{actor.owner}", user_limit)
 
 
+_DAILY_MSG = "Daily AI limit reached. Please try again tomorrow."
+
+
+def _daily_ai(actor) -> None:
+    """Hard daily caps that protect a prepaid AI balance: one per account and
+    one for the whole site. Only consulted when a real AI call is about to be made."""
+    check(f"aid:user:{actor.owner}", config.AI_DAILY_LIMIT_PER_USER, window=86400, detail=_DAILY_MSG)
+    check("aid:global", config.AI_DAILY_LIMIT_GLOBAL, window=86400, detail=_DAILY_MSG)
+
+
 def limit_ai_for(actor) -> None:
     """AI quota check for code paths that are not behind limit_ai."""
     check(f"ai:user:{actor.owner}", config.AI_LIMIT_PER_HOUR)
+    _daily_ai(actor)
 
 
 def limit_ai(request: Request, actor=Depends(ai_actor)) -> None:
     _limited("ai", request, actor, config.AI_LIMIT_PER_HOUR, config.AI_LIMIT_PER_HOUR)
+    _daily_ai(actor)
 
 
 def limit_ingest(request: Request, actor=Depends(write_actor)) -> None:
