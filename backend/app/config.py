@@ -119,5 +119,10 @@ MAX_IOC_CHARS = _int("DEFYNEX_MAX_IOC_CHARS", 2048)
 MAX_UPLOAD_BYTES = _int("DEFYNEX_MAX_UPLOAD_BYTES", 2 * 1024 * 1024)
 MAX_UPLOAD_EVENTS = _int("DEFYNEX_MAX_UPLOAD_EVENTS", 2000)
 
+MAX_TOOL_CHARS = _int("DEFYNEX_MAX_TOOL_CHARS", 200_000)     # email / command analyzer input
+MAX_PHISH_CHARS = _int("DEFYNEX_MAX_PHISH_CHARS", 8000)      # AI phishing explainer input
+TOOL_LIMIT_PER_HOUR = _int("DEFYNEX_TOOL_RATE_LIMIT", 200)           # signed-in, per hour
+ANON_TOOL_LIMIT_PER_HOUR = _int("DEFYNEX_ANON_TOOL_RATE_LIMIT", 60)  # no login, per IP per hour
+
 # --- API docs -------------------------------------------------------------
 ENABLE_DOCS = _bool("DEFYNEX_ENABLE_DOCS", not IS_PRODUCTION)

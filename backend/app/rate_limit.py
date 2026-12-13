@@ -94,6 +94,10 @@ def limit_ioc(request: Request, actor=Depends(write_actor)) -> None:
     _limited("ioc", request, actor, config.IOC_LIMIT_PER_HOUR, config.ANON_IOC_LIMIT_PER_HOUR)
 
 
+def limit_tools(request: Request, actor=Depends(write_actor)) -> None:
+    _limited("tool", request, actor, config.TOOL_LIMIT_PER_HOUR, config.ANON_TOOL_LIMIT_PER_HOUR)
+
+
 def limit_general(request: Request, actor=Depends(write_actor)) -> None:
     _limited("gen", request, actor, 600, 300)
 
