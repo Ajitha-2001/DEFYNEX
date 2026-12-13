@@ -103,3 +103,13 @@ class SessionOut(BaseModel):
     public_read: bool
     allow_register: bool = False
     google_enabled: bool = False
+
+
+class ToolIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(..., min_length=1, max_length=config.MAX_TOOL_CHARS)
+
+
+class PhishIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(..., min_length=10, max_length=config.MAX_PHISH_CHARS)
