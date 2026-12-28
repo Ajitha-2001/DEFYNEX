@@ -60,7 +60,7 @@ class ChatOut(BaseModel):
 class IOCQuery(BaseModel):
     model_config = ConfigDict(extra="forbid")
     value: str = Field(..., min_length=1, max_length=config.MAX_IOC_CHARS)
-    type: Literal["ip", "url", "hash"]
+    type: Literal["ip", "url", "hash", "file"]
 
 
 class IOCResult(BaseModel):
@@ -103,6 +103,7 @@ class SessionOut(BaseModel):
     public_read: bool
     allow_register: bool = False
     google_enabled: bool = False
+    is_admin: bool = False
 
 
 class ToolIn(BaseModel):

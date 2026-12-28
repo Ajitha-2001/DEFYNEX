@@ -22,15 +22,16 @@ log = logging.getLogger("defynex.auth")
 
 def _session_out(sess) -> schemas.SessionOut:
     if not sess:
-        return schemas.SessionOut(authenticated=False, public_read=True, allow_register=config.ALLOW_REGISTER, google_enabled=config.GOOGLE_ENABLED and config.ALLOW_REGISTER)
+        return schemas.SessionOut(authenticated=False, public_read=config.PUBLIC_READ, allow_register=config.ALLOW_REGISTER, google_enabled=config.GOOGLE_ENABLED and config.ALLOW_REGISTER, is_admin=False)
     return schemas.SessionOut(
         authenticated=True,
         username=sess.username,
         csrf_token=sess.csrf_token,
         expires_at=sess.expires_at,
-        public_read=True,
+        public_read=config.PUBLIC_READ,
         allow_register=config.ALLOW_REGISTER,
         google_enabled=config.GOOGLE_ENABLED and config.ALLOW_REGISTER,
+        is_admin=auth.is_admin(sess),
     )
 
 

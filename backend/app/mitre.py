@@ -12,6 +12,11 @@ TECHNIQUES = {
     "T1105": {"name": "Ingress Tool Transfer", "tactic": "Command and Control"},
     "T1486": {"name": "Data Encrypted for Impact", "tactic": "Impact"},
     "T1547": {"name": "Boot or Logon Autostart Execution", "tactic": "Persistence"},
+    "T1574.002": {"name": "DLL Side-Loading", "tactic": "Defense Evasion"},
+    "T1056.001": {"name": "Keylogging", "tactic": "Collection"},
+    "T1115": {"name": "Clipboard Data", "tactic": "Collection"},
+    "T1555.003": {"name": "Credentials from Web Browsers", "tactic": "Credential Access"},
+    "T1543.003": {"name": "Windows Service", "tactic": "Persistence"},
     "T1112": {"name": "Modify Registry", "tactic": "Defense Evasion"},
 }
 
@@ -30,6 +35,10 @@ EVENT_TYPE_TO_TECHNIQUES = {
     "phishing_email": ["T1566"],
     "ransomware_activity": ["T1486"],
     "autorun_created": ["T1547"],
+    "blindingcan_service": ["T1543.003", "T1566"],
+    "dll_sideloading": ["T1574.002"],
+    "browser_credential_theft": ["T1555.003"],
+    "keylogger_plugin": ["T1056.001", "T1115"],
 }
 
 

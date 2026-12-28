@@ -1,5 +1,6 @@
 
 import json
+import re
 from datetime import datetime, timezone
 from typing import Any, List, Dict
 from sqlalchemy.orm import Session
@@ -62,6 +63,25 @@ def _classify(raw: Dict) -> str:
     event_id = str(raw.get("event_id", ""))
     msg = (raw.get("message", "") or "").lower()
 
+
+    # --- BLINDINGCAN (Lazarus / Operation Dream Job, Gen Digital Dec 2026) ---
+    if "wmdmpmsp" in msg or ("svchost" in msg and "netsvcs" in msg and event_id in ("7045", "1")):
+        return "blindingcan_service"
+    if ("wininet.dll" in msg or "sspicli.dll" in msg) and any(
+        f in msg for f in ("\\openai\\", "\\dnscache\\", "\\line\\", "appdata\\local")
+    ):
+        return "dll_sideloading"
+    if "chromelevator" in msg or "app_bound_encrypted_key" in msg or (
+        "local state" in msg and ("chrome" in msg or "edge" in msg)
+    ):
+        return "browser_credential_theft"
+    if ("npu.dll" in msg or "mscoree.dll" in msg) and "intel" in msg:
+        return "keylogger_plugin"
+    if re.search(r"abk_[^\s]*\.txt", msg):
+        return "browser_credential_theft"
+    if "clipboard" in msg and ("keylog" in msg or "plugin" in msg or "capture" in msg):
+        return "keylogger_plugin"
+
     if event_id == SUSPICIOUS_LOGON_FAILURE:
         return "failed_logon"
     if event_id == SUSPICIOUS_LOGON_SUCCESS and raw.get("preceded_by_failures"):
@@ -92,6 +112,10 @@ def _classify(raw: Dict) -> str:
 
 
 SEVERITY_BY_EVENT_TYPE = {
+    "blindingcan_service": "Critical",
+    "browser_credential_theft": "Critical",
+    "dll_sideloading": "Critical",
+    "keylogger_plugin": "Critical",
     "credential_dump": "Critical",
     "ransomware_activity": "Critical",
     "defender_disabled": "Critical",
@@ -108,6 +132,10 @@ SEVERITY_BY_EVENT_TYPE = {
 }
 
 TITLE_BY_EVENT_TYPE = {
+    "blindingcan_service": "BLINDINGCAN Backdoor Service (Lazarus)",
+    "browser_credential_theft": "Browser Password Theft - App-Bound Encryption Bypass",
+    "dll_sideloading": "DLL Sideloading in Fake App Folder",
+    "keylogger_plugin": "Keylogger / Clipboard Capture Plugin",
     "credential_dump": "Credential Dumping Attempt",
     "ransomware_activity": "Ransomware Activity Detected",
     "defender_disabled": "Security Controls Disabled",

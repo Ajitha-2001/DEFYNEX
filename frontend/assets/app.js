@@ -133,7 +133,7 @@
 
   // ---------------------------------------------------------------- state
   const state = {
-    session: { authenticated: false, public_read: false, allow_register: false, google_enabled: false, csrf_token: null, username: null },
+    session: { authenticated: false, public_read: false, allow_register: false, google_enabled: false, is_admin: false, csrf_token: null, username: null },
     view: "overview",
     alertId: null,
     alerts: [],
@@ -161,9 +161,11 @@
   function setSession(s) {
     const was = state.session.authenticated;
     state.session = {
-      authenticated: !!s.authenticated, public_read: !!s.public_read, allow_register: !!s.allow_register, google_enabled: !!s.google_enabled,
+      authenticated: !!s.authenticated, public_read: !!s.public_read, allow_register: !!s.allow_register, google_enabled: !!s.google_enabled, is_admin: !!s.is_admin,
       csrf_token: s.csrf_token || null, username: s.username || null,
     };
+    const mb = $("#members-btn"); if (mb) mb.hidden = !state.session.is_admin;
+    if (!state.session.is_admin && state.view === "members") state.view = "overview";
     const btn = $("#auth-btn");
     btn.textContent = state.session.authenticated ? "Sign out" : "Sign in";
     const foot = $("#rail-foot");
@@ -304,8 +306,26 @@
     else if (v === "email") node = emailView();
     else if (v === "decode") node = decodeView();
     else if (v === "phish") node = phishView();
+    else if (v === "members") node = membersView();
     else node = chatView();
     stage.replaceChildren(node);
+  }
+
+
+  function membersView() {
+    const head = h("div", { class: "view-head" },
+      h("div", null, h("h3", { text: "Members" }), h("p", { text: "Registered members. Admin only." })));
+    const body = h("div", { class: "card" }, h("p", { text: "Loading members..." }));
+    api("/api/admin/members").then(data => {
+      if (!data.members.length) { body.replaceChildren(h("p", { text: "No registered members yet." })); return; }
+      const rows = data.members.map(m => h("div", { class: "row-main" },
+        h("div", { class: "row-title", text: m.username }),
+        h("div", { class: "row-meta", text: "Registered " + (m.registered_at ? fmtDate(m.registered_at) : "-") +
+          "  \u00b7  Last login " + (m.last_login_at ? fmtDate(m.last_login_at) : "never") +
+          "  \u00b7  Active sessions " + m.active_sessions })));
+      body.replaceChildren(h("p", { text: data.count + " registered member(s)" }), ...rows);
+    }).catch(() => { body.replaceChildren(h("p", { text: "Could not load members. Admin sign-in required." })); });
+    return h("div", { class: "view" }, head, body);
   }
 
   function gateView(v) {
@@ -652,10 +672,10 @@
   // ------------------------------------------------------------------ IOC
   function iocView() {
     let type = "ip";
-    const examples = { ip: "185.201.10.50", url: "https://secure-paypa1-login.com", hash: "44d88612fea8a8f36de82e1278abb02f" };
+    const examples = { ip: "185.201.10.50", url: "https://secure-paypa1-login.com", hash: "44d88612fea8a8f36de82e1278abb02f", file: "C:\\Users\\user\\AppData\\Local\\OpenAI\\wininet.dll" };
     const input = h("input", { type: "text", maxLength: 2048, spellcheck: false, autocomplete: "off", placeholder: "e.g. " + examples.ip, attrs: { "aria-label": "Indicator value" } });
     const out = h("div");
-    const seg = h("div", { class: "seg", attrs: { role: "group", "aria-label": "Indicator type" } }, ...[["ip", "IP address"], ["url", "URL"], ["hash", "File hash"]].map(([v, l]) =>
+    const seg = h("div", { class: "seg", attrs: { role: "group", "aria-label": "Indicator type" } }, ...[["ip", "IP address"], ["url", "URL"], ["hash", "File hash"], ["file", "File / path"]].map(([v, l]) =>
       h("button", { type: "button", text: l, attrs: { "aria-pressed": String(v === type) }, onclick: e => {
         type = v; $$("button", seg).forEach(b => b.setAttribute("aria-pressed", String(b === e.currentTarget)));
         input.placeholder = "e.g. " + examples[v]; out.replaceChildren(); input.focus();
@@ -672,7 +692,7 @@
       finally { btn.disabled = false; btn.textContent = "Analyze"; }
     });
     return h("div", { class: "view" },
-      h("div", { class: "view-head" }, h("div", null, h("h3", { text: "IOC analyzer" }), h("p", { text: "Score an IP address, URL or file hash against threat intel and phishing heuristics." }))),
+      h("div", { class: "view-head" }, h("div", null, h("h3", { text: "IOC analyzer" }), h("p", { text: "Score an IP address, URL, file hash or file path against threat intel and phishing heuristics." }))),
       form, out);
   }
 

@@ -1,0 +1,6 @@
+{"timestamp":"2026-12-28T09:00:00Z","host":"TEST-PC-02","user":"a.kularathne","source":"Email Gateway","event_id":"0","message":"Phishing email with attachment Job_Offer_Senior_Security_Engineer.doc - Operation Dream Job lure"}
+{"timestamp":"2026-12-28T09:04:00Z","host":"TEST-PC-02","user":"a.kularathne","source":"Windows Event Log","event_id":"7045","message":"A service was installed: svchost.exe -k netsvcs -p -s WmdmPmSp"}
+{"timestamp":"2026-12-28T09:06:00Z","host":"TEST-PC-02","user":"a.kularathne","source":"Sysmon","event_id":"11","message":"File created C:\\Users\\a.kularathne\\AppData\\Local\\OpenAI\\wininet.dll next to wkspbroker.exe"}
+{"timestamp":"2026-12-28T09:08:00Z","host":"TEST-PC-02","user":"a.kularathne","source":"Sysmon","event_id":"1","message":"Process created ChromElevator reading Chrome Local State app_bound_encrypted_key"}
+{"timestamp":"2026-12-28T09:10:00Z","host":"TEST-PC-02","user":"a.kularathne","source":"Sysmon","event_id":"7","message":"Image loaded C:\\Users\\a.kularathne\\AppData\\Local\\Intel\\npu.dll keylogger clipboard capture plugin"}
+{"timestamp":"2026-12-28T09:12:00Z","host":"TEST-PC-02","user":"a.kularathne","source":"Sysmon","event_id":"3","message":"Outbound connection to 185.201.10.50:443"}

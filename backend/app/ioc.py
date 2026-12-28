@@ -24,7 +24,7 @@ KNOWN_MALICIOUS_HASHES = {
 }
 
 BRAND_KEYWORDS = ["paypal", "google", "microsoft", "apple", "amazon", "bankofamerica", "chase", "netflix"]
-SUSPICIOUS_TLDS = (".xyz", ".top", ".click", ".zip", ".rest", ".gq", ".tk", ".loan", ".mov", ".cf", ".ml")
+SUSPICIOUS_TLDS = (".xyz", ".top", ".click", ".zip", ".rest", ".gq", ".tk", ".loan", ".mov", ".cf", ".ml", ".buzz", ".sbs", ".icu", ".quest", ".cyou")
 URL_SHORTENERS = {"bit.ly", "tinyurl.com", "t.co", "goo.gl", "is.gd", "ow.ly", "cutt.ly", "rb.gy"}
 CRED_WORDS = ("login", "signin", "secure", "verify", "account", "update", "wallet", "password")
 
@@ -193,6 +193,40 @@ def analyze_hash(value: str) -> Dict:
     return {"value": h, "type": "hash", "verdict": verdict, "risk_score": risk, "reasons": reasons, "details": details}
 
 
+
+# BLINDINGCAN (Lazarus, Gen Digital Dec 2026) file/path indicators.
+BLINDINGCAN_PATHS = (
+    ("\\openai\\wininet.dll", "BLINDINGCAN DLL sideloading loader in fake OpenAI folder"),
+    ("\\dnscache\\sspicli.dll", "BLINDINGCAN DLL sideloading loader in fake DnsCache folder"),
+    ("\\line\\sspicli.dll", "BLINDINGCAN DLL sideloading loader in fake LINE folder"),
+    ("wkspbroker.exe", "BLINDINGCAN sideloading host executable"),
+    ("appvshnotify.exe", "BLINDINGCAN sideloading host executable (in AppData)"),
+    ("chromelevator", "ChromElevator browser App-Bound Encryption stealer"),
+    ("wmdmpmsp", "BLINDINGCAN svchost service name"),
+)
+
+def analyze_file(value: str) -> Dict:
+    v = value.strip()
+    low = v.lower().replace("/", "\\")
+    reasons, risk = [], 0
+    for needle, label in BLINDINGCAN_PATHS:
+        if needle in low:
+            reasons.append(f"Matches BLINDINGCAN indicator: {label}")
+            risk = 95
+    if ("npu.dll" in low or "mscoree.dll" in low) and "intel" in low:
+        reasons.append("Matches BLINDINGCAN keylogger plugin path (Intel folder)")
+        risk = max(risk, 90)
+    if re.search(r"abk_[^\s]*\.txt", low):
+        reasons.append("Matches BLINDINGCAN App-Bound key tool output file (abk_*.txt)")
+        risk = max(risk, 90)
+    if not reasons:
+        reasons.append("No match in local threat intel; treat as unverified rather than confirmed-safe")
+        risk = 10
+    verdict = "Known Malicious" if risk >= 70 else "Unknown / Unverified"
+    return {"value": v, "type": "file", "verdict": verdict, "risk_score": risk,
+            "reasons": reasons, "details": {"family": "BLINDINGCAN (Lazarus)" if risk >= 70 else "unknown"}}
+
+
 def analyze(value: str, ioc_type: str) -> Dict:
     if ioc_type == "ip":
         return analyze_ip(value)
@@ -200,4 +234,6 @@ def analyze(value: str, ioc_type: str) -> Dict:
         return analyze_url(value)
     if ioc_type == "hash":
         return analyze_hash(value)
+    if ioc_type == "file":
+        return analyze_file(value)
     raise ValueError("Unknown IOC type")

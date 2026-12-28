@@ -8,7 +8,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from . import ai_assistant, config, models
 from .database import engine, migrate
-from .routers import alerts, auth_router, chat_router, ioc_router, tools_router
+from .routers import admin_router, alerts, auth_router, chat_router, ioc_router, tools_router
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("defynex")
@@ -100,6 +100,7 @@ app.include_router(alerts.router)
 app.include_router(ioc_router.router)
 app.include_router(chat_router.router)
 app.include_router(tools_router.router)
+app.include_router(admin_router.router)
 
 
 @app.get("/api/health")
